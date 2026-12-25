@@ -7,6 +7,11 @@ var players: Array[AudioStreamPlayer] = []
 var players3d: Array[AudioStreamPlayer3D] = []
 var ambient_player: AudioStreamPlayer
 var heart_player: AudioStreamPlayer
+var music_player: AudioStreamPlayer
+var tension_player: AudioStreamPlayer
+var music_mode := "menu"
+var tension_level := 0.0
+var tension_target := 0.0
 var heart_timer := 0.0
 var heart_interval := 1.0
 var streams := {}
@@ -27,6 +32,10 @@ func _ready() -> void:
 	add_child(ambient_player)
 	heart_player = AudioStreamPlayer.new()
 	add_child(heart_player)
+	music_player = AudioStreamPlayer.new()
+	add_child(music_player)
+	tension_player = AudioStreamPlayer.new()
+	add_child(tension_player)
 	streams["ambient"] = _make_ambient()
 	streams["heart"] = _make_heart()
 	streams["step"] = _make_noise_burst(0.09, 180.0, 0.5)
@@ -49,9 +58,18 @@ func _ready() -> void:
 	streams["monster_step"] = _make_monster_step(false)
 	streams["monster_step_run"] = _make_monster_step(true)
 	streams["monster_breath"] = _make_monster_breath()
+	streams["ui"] = _make_tone_seq([880.0, 660.0], 0.07, 0.22)
+	streams["menu_music"] = _make_menu_music()
+	streams["tension"] = _make_tension()
 	ambient_player.stream = streams["ambient"]
 	ambient_player.volume_db = -16.0
 	ambient_player.play()
+	music_player.stream = streams["menu_music"]
+	music_player.volume_db = -13.0
+	music_player.play()
+	tension_player.stream = streams["tension"]
+	tension_player.volume_db = -60.0
+	tension_player.play()
 
 func play(name: String, volume_db := 0.0, pitch := 1.0) -> void:
 	if not streams.has(name):
@@ -115,6 +133,12 @@ func _process(delta: float) -> void:
 			heart_player.stream = streams["heart"]
 			heart_player.volume_db = lerpf(-4.0, -18.0, clampf(heart_interval, 0.0, 1.0))
 			heart_player.play()
+	# crossfade música de menu / tensão conforme o estado do jogo
+	tension_level = lerpf(tension_level, tension_target, 1.0 - exp(-1.8 * delta))
+	var music_db := -13.0 if music_mode == "menu" else -60.0
+	music_player.volume_db = lerpf(music_player.volume_db, music_db, 1.0 - exp(-2.0 * delta))
+	var tension_db := lerpf(-60.0, -11.0, tension_level) if music_mode == "game" else -60.0
+	tension_player.volume_db = lerpf(tension_player.volume_db, tension_db, 1.0 - exp(-2.5 * delta))
 
 func _wav(samples: PackedByteArray, loop := false) -> AudioStreamWAV:
 	var w := AudioStreamWAV.new()
@@ -306,3 +330,38 @@ func _make_fuse_in() -> AudioStreamWAV:
 			hum = sin(TAU * 120.0 * t) * 0.16 * clampf((t - 0.12) * 6.0, 0.0, 1.0) * exp(-(t - 0.12) * 3.0)
 		return click + clunk + hum
 	return _wav(_pack(fn, 0.7))
+
+# ---------------------------------------------------------------- v0.8
+# Música e tensão 100% sintetizadas (sem arquivos, sem licença de
+# terceiros): drone grave em lá menor + notas esparsas de caixinha
+# desafinada no menu; pulso de cordas graves que sobe com o perigo.
+func set_music_mode(mode: String) -> void:
+	music_mode = mode
+
+func set_tension(v: float) -> void:
+	tension_target = clampf(v, 0.0, 1.0)
+
+func _make_menu_music() -> AudioStreamWAV:
+	var notes := [440.0, 523.25, 659.25, 523.25, 587.33, 440.0, 392.0, 440.0]
+	var fn := func(t: float, _u: float) -> float:
+		var drone := sin(TAU * 55.0 * t) * 0.30 + sin(TAU * 110.0 * t) * 0.16
+		drone += sin(TAU * 164.81 * t) * 0.07 * (0.6 + 0.4 * sin(TAU * 0.05 * t))
+		var idx := int(t / 2.0) % notes.size()
+		var lt: float = t - floor(t / 2.0) * 2.0
+		var f: float = notes[idx] * 1.003  # desafinada de propósito
+		var bell := (sin(TAU * f * t) + 0.35 * sin(TAU * f * 2.76 * t)) * 0.16 * exp(-lt * 1.6)
+		var wind := sin(TAU * 0.07 * t) * sin(TAU * 220.0 * t) * 0.02
+		return drone + bell + wind
+	return _wav(_pack(fn, 16.0), true)
+
+func _make_tension() -> AudioStreamWAV:
+	var fn := func(t: float, _u: float) -> float:
+		var pulse := pow(0.5 + 0.5 * sin(TAU * 1.6 * t), 3.0)
+		var v := (sin(TAU * 110.0 * t) + sin(TAU * 116.54 * t)) * 0.16 * pulse
+		v += sin(TAU * 220.0 * t) * 0.05 * pulse
+		var idx := int(t / 0.5) % 4
+		var arp: float = [440.0, 523.25, 466.16, 587.33][idx]
+		var lt: float = t - floor(t / 0.5) * 0.5
+		v += sin(TAU * arp * t) * 0.05 * exp(-lt * 7.0)
+		return v
+	return _wav(_pack(fn, 8.0), true)

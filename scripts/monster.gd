@@ -1,11 +1,14 @@
 extends CharacterBody3D
-## Monstro (modelo do Meshy, sem rig): animação procedural FLUIDA por código
+## Monstro v0.8: asset com RIG do Quaternius (Ultimate Monsters, CC0,
+## "Demon") com animações Idle/Walk/Run/Punch mapeadas por estado da IA.
+## O modelo Meshy antigo ficou guardado em monstro-meshy-original.glb.
+## Animação procedural por código continua como camada de peso/tremor e
 ## (delta time + interpolação) e IA clássica do jogo:
 ## congela encarado com luz, corre quando não é olhado, ouve corrida.
 
 signal caught_player
 
-const MODEL_PATH := "res://assets/modelos/monstro.glb"
+const MODEL_PATH := "res://assets/modelos/monstro-quaternius.glb"
 const HEIGHT := 2.25
 
 enum State { IDLE, PATROL, HUNT, FROZEN, SEARCH, SCRIPTED, JUMPSCARE }
@@ -66,16 +69,23 @@ func _ready() -> void:
 	var packed: PackedScene = load(MODEL_PATH)
 	if packed:
 		model_inner = packed.instantiate()
-		# bounds do GLB: altura ~1.90 centrada na origem -> escala e apoia no chão
-		var s := HEIGHT / 1.90
+		# Demon do Quaternius: AABB ~3.12 de altura, origem nos pés
+		var s := HEIGHT / 3.12
 		model_inner.scale = Vector3.ONE * s
-		model_inner.position.y = HEIGHT / 2.0
-		model_inner.rotation.y = PI  # GLB do Meshy nasce de costas pro -Z do Godot
+		model_inner.position.y = 0.0
 		model_root.add_child(model_inner)
-		_apply_coat_shader(model_inner)
+		_darken_materials(model_inner)
 		anim_player = model_inner.find_child("AnimationPlayer", true, false)
 		if anim_player:
+			# loops ligados no código (o GLB vem com loop desligado)
+			for a_name in ["Idle", "Walk", "Run"]:
+				if anim_player.has_animation(a_name):
+					anim_player.get_animation(a_name).loop_mode = Animation.LOOP_LINEAR
+			anim_player.play("Idle")
+			anim_state = "Idle"
 			print("Monstro riggado detectado, animações: ", anim_player.get_animation_list())
+		else:
+			_apply_coat_shader(model_inner)  # shader só no modelo sem rig
 	else:
 		push_error("Modelo do monstro não carregou: " + MODEL_PATH)
 	eye_glow = OmniLight3D.new()
@@ -84,6 +94,21 @@ func _ready() -> void:
 	eye_glow.omni_range = 1.6
 	eye_glow.position = Vector3(0, HEIGHT - 0.28, -0.25)
 	model_root.add_child(eye_glow)
+
+func _darken_materials(node: Node) -> void:
+	# o Demon do Quaternius é vermelho vivo; escurece/dessatura pra
+	# combinar com o terror do sanatório (multiplica a textura)
+	for child in node.get_children():
+		_darken_materials(child)
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var orig := mi.mesh.surface_get_material(i)
+			if orig is StandardMaterial3D:
+				var m := (orig as StandardMaterial3D).duplicate() as StandardMaterial3D
+				m.albedo_color = Color(0.42, 0.34, 0.40)
+				m.roughness = 0.9
+				mi.set_surface_override_material(i, m)
 
 func _apply_coat_shader(node: Node) -> void:
 	# ondulação leve nas pontas do jaleco/dedos via vertex shader
@@ -387,27 +412,38 @@ func _check_stuck(delta: float, desired_speed: float, move_dir: Vector3) -> void
 	repath_timer = 0.0
 
 func _play_rigged_anim() -> void:
-	# Troca fácil pra modelo riggado: se houver AnimationPlayer com
-	# idle/walk/run (Meshy/Tripo), usa ele; senão, animação por código.
+	# v0.8: animações do rig por estado, velocidade casada com o
+	# deslocamento real (sem deslizar) e blend curto entre trocas.
 	if anim_player == null:
 		return
-	var want := "idle"
-	if state == State.HUNT and speed_smooth > 2.2:
-		want = "run"
-	elif speed_smooth > 0.25:
-		want = "walk"
-	if want == anim_state:
+	var want := "Idle"
+	var want_speed := 1.0
+	match state:
+		State.JUMPSCARE:
+			want = "Punch"
+			want_speed = 1.25
+		State.FROZEN:
+			want = "Idle"
+			want_speed = 0.35  # quase parado, tremor vem da camada procedural
+		State.HUNT:
+			want = "Run" if speed_smooth > 2.0 else "Walk"
+			want_speed = clampf(speed_smooth / 3.6, 0.7, 1.5)
+		_:
+			if speed_smooth > 0.25:
+				want = "Walk"
+				want_speed = clampf(speed_smooth / 1.35, 0.6, 1.6)
+	if not anim_player.has_animation(want):
 		return
-	for candidate in [want, "Idle", "Walk", "Run", "walking", "running"]:
-		if anim_player.has_animation(candidate):
-			anim_player.play(candidate)
-			anim_state = want
-			return
+	if want != anim_state:
+		anim_player.play(want, 0.22)
+		anim_state = want
+	anim_player.speed_scale = lerpf(anim_player.speed_scale, want_speed, 0.18)
 
 func _animate(delta: float, vis: Dictionary) -> void:
 	if anim_suspended:
 		# jumpscare/menu mandam no model_root (tremor/respiração externos);
-		# só mantém prev_pos em dia pra não pular a fase ao voltar
+		# o rig continua: Punch no jumpscare, Idle no menu/cutscene
+		_play_rigged_anim()
 		prev_pos = global_position
 		return
 	_play_rigged_anim()

@@ -122,6 +122,7 @@ func _ready() -> void:
 		volume_pct = pct
 		audio.set_volume_percent(pct)
 		_save_settings())
+	hud.ui_click.connect(func() -> void: audio.play("ui", -12.0))
 	hud.flashlight_pressed.connect(func() -> void:
 		if mode == Mode.PLAY:
 			player.toggle_flashlight()
@@ -133,9 +134,10 @@ func _ready() -> void:
 	_load_settings()
 	hud.set_continue_available(_has_save())
 	hud.show_menu(true)
+	audio.set_music_mode("menu")
 	hud.set_game_visible(false)
 	hud.set_fade(0.0)
-	monster.teleport(Vector3(13.5, 0, 0), PI / 2)
+	monster.teleport(Vector3(12.0, 0, 0), PI / 2)
 	monster.active = true
 	monster.state = monster.State.IDLE
 	monster.anim_suspended = true  # menu manda na respiração dele
@@ -250,6 +252,7 @@ func _play_cutscene(name: String, after: Callable) -> void:
 
 func _enter_play() -> void:
 	mode = Mode.PLAY
+	audio.set_music_mode("game")
 	monster.anim_suspended = false
 	hud.set_game_visible(true)
 	menu_light.visible = false
@@ -570,6 +573,8 @@ func _return_to_menu() -> void:
 	get_tree().paused = false
 	hud.pause_panel.visible = false
 	mode = Mode.MENU
+	audio.set_music_mode("menu")
+	audio.set_tension(0.0)
 	player.active = false
 	player.hidden = false
 	hud.set_locker_view(false)
@@ -595,7 +600,7 @@ func _return_to_menu() -> void:
 	monster.anim_suspended = true
 	monster.model_root.position = Vector3.ZERO
 	monster.model_root.rotation = Vector3.ZERO
-	monster.teleport(Vector3(13.5, 0, 0), PI / 2)
+	monster.teleport(Vector3(12.0, 0, 0), PI / 2)
 	hud.set_continue_available(_has_save())
 	hud.show_menu(true)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -796,9 +801,13 @@ func _process(delta: float) -> void:
 	match mode:
 		Mode.MENU:
 			menu_cam.current = true
+			var flick := 2.4 + sin(menu_t * 13.0) * 0.12
+			if sin(menu_t * 2.7) > 0.965:
+				flick = 1.1  # piscada rara e sutil da luz do menu
+			menu_light.light_energy = flick
 			var sway := sin(menu_t * 0.22) * 0.7
 			menu_cam.global_position = Vector3(7.5 + sway, 1.7, 0.9)
-			menu_cam.look_at(Vector3(13.5, 1.55, 0), Vector3.UP)
+			menu_cam.look_at(Vector3(12.0, 1.55, 0), Vector3.UP)
 			monster.model_root.position.y = sin(menu_t * 1.15) * 0.012
 		Mode.PLAY:
 			near_item = _nearest_interactable()
@@ -818,6 +827,13 @@ func _process(delta: float) -> void:
 			var threat: bool = monster.active and monster.introduced and monster.visible
 			hud.set_danger(clampf(1.0 - dist / 13.0, 0.0, 1.0) if threat else 0.0)
 			audio.set_heart_rate(dist if threat else -1.0)
+			# tensão musical: sobe com a caça/proximidade, acalma quando some
+			var tension := 0.0
+			if threat:
+				tension = clampf(1.15 - dist / 13.0, 0.0, 1.0)
+				if monster.state == monster.State.HUNT:
+					tension = maxf(tension, 0.75)
+			audio.set_tension(tension)
 			# v0.7: primeira entrada na Ala Infantil — a caixinha toca sozinha
 			if not ala_scare_done and not relic_found \
 					and player.global_position.x > -3.0 and player.global_position.x < 6.0 \

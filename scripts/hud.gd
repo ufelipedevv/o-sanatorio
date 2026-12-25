@@ -13,6 +13,7 @@ signal continue_save_pressed
 signal restart_pressed
 signal menu_pressed
 signal volume_changed(pct: float)
+signal ui_click
 
 var player_ref: Node = null
 var objective_label: Label
@@ -125,6 +126,7 @@ func _button(text: String, size := 30) -> Button:
 	b.add_theme_color_override("font_color", Color(0.94, 0.92, 0.86))
 	b.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.90))
 	b.add_theme_color_override("font_pressed_color", Color(1.0, 0.98, 0.94))
+	b.pressed.connect(func() -> void: ui_click.emit())
 	return b
 
 func _build_vignette() -> void:
@@ -431,56 +433,76 @@ func _cycle_quality() -> void:
 func set_volume_ui(pct: float) -> void:
 	volume_pct = pct
 	if volume_btn:
-		volume_btn.text = "Volume: %d%%" % int(pct)
+		volume_btn.text = "Volume: %d%%%s" % [int(pct), " (mudo)" if pct <= 0.0 else ""]
 
 func set_continue_available(v: bool) -> void:
 	if continue_save_btn:
 		continue_save_btn.visible = v
 
 func _build_menu() -> void:
+	# v0.8: menu redesenhado — título forte com sombra, fio vermelho,
+	# botões grandes do visual novo, como jogar expansível, versão
+	# visível. Fundo: corredor com o monstro riggado em Idle, luz
+	# piscando de leve (main.gd cuida da atmosfera).
 	var box := _panel()
 	menu_panel = box.get_parent()
-	(menu_panel as ColorRect).color = Color(0, 0, 0, 0.25)
-	var title := _label("O SANATÓRIO", 84, Color(0.96, 0.94, 0.90))
+	(menu_panel as ColorRect).color = Color(0, 0, 0, 0.18)
+	var title := _label("O SANATÓRIO", 92, Color(0.97, 0.95, 0.91))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_color_override("font_shadow_color", Color(0.45, 0.03, 0.02, 0.95))
+	title.add_theme_constant_override("shadow_offset_x", 4)
+	title.add_theme_constant_override("shadow_offset_y", 5)
 	box.add_child(title)
-	var sub := _label("— Não Olhe Para Trás —", 34, Color(0.85, 0.35, 0.30))
+	var sub := _label("— Não Olhe Para Trás —", 36, Color(0.92, 0.38, 0.32))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(sub)
-	var hint := _label("Ele congela quando você olha.\nEle corre quando você vira as costas.", 24, Color(0.8, 0.8, 0.78))
+	var rule := ColorRect.new()
+	rule.color = Color(0.65, 0.10, 0.08, 0.85)
+	rule.custom_minimum_size = Vector2(420, 3)
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var rule_wrap := CenterContainer.new()
+	rule_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rule_wrap.add_child(rule)
+	box.add_child(rule_wrap)
+	var hint := _label("Ele congela quando você olha.\nEle corre quando você vira as costas.", 24, Color(0.84, 0.84, 0.82))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(hint)
-	var play := _button("▶  JOGAR", 36)
+	var play := _button("▶  JOGAR", 40)
 	play.pressed.connect(func() -> void:
 		_entrar_tela_cheia_horizontal()
 		play_pressed.emit())
 	box.add_child(play)
-	continue_save_btn = _button("Continuar (save)", 30)
+	continue_save_btn = _button("↻  Continuar (save)", 30)
 	continue_save_btn.visible = false
 	continue_save_btn.pressed.connect(func() -> void:
 		_entrar_tela_cheia_horizontal()
 		continue_save_pressed.emit())
 	box.add_child(continue_save_btn)
+	var how := _button("Como jogar", 26)
+	var how_text := _label("Celular: joystick anda · arrastar olha · MÃO interage\nCORRER / AGACHAR / LUZ são botões de ligar e desligar\nPC: WASD + mouse · Shift corre · C agacha · E interage · F lanterna\nAche 3 fusíveis, religue o painel, pegue a chave e fuja pelo elevador.\nSegredo: a Ala Infantil guarda uma caixinha de música…", 21, Color(0.80, 0.80, 0.78))
+	how_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	how_text.visible = false
+	how.pressed.connect(func() -> void: how_text.visible = not how_text.visible)
+	box.add_child(how)
+	box.add_child(how_text)
 	menu_quality_btn = _button(_quality_text(), 26)
 	menu_quality_btn.pressed.connect(_cycle_quality)
 	box.add_child(menu_quality_btn)
-	var fs := _button("Tela cheia", 26)
+	var fs := _button("⛶  Tela cheia", 26)
 	fs.pressed.connect(func() -> void:
 		if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
 			_sair_tela_cheia()
 		else:
 			_entrar_tela_cheia_horizontal())
 	box.add_child(fs)
-	var version := _label("v0.7.1 — Ala Infantil + botões redesenhados", 26, Color(1.0, 0.85, 0.35))
+	var version := _label("v0.8 — monstro com rig, menu novo, músicas e sons", 26, Color(1.0, 0.85, 0.35))
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(version)
 	box.add_theme_constant_override("separation", 10)
 	for c in box.get_children():
 		if c is Button:
 			(c as Button).custom_minimum_size.y = 54
-	var controls := _label("Celular: joystick + arrastar pra olhar\nPC: WASD + mouse · Shift corre · C agacha · E interage · F lanterna", 21, Color(0.72, 0.72, 0.7))
-	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(controls)
+			(c as Button).custom_minimum_size.x = 460
 
 func _build_death() -> void:
 	var box := _panel()

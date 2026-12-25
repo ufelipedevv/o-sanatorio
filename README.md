@@ -44,11 +44,18 @@ Capítulo 2 = novas salas em `world.gd`, novas cenas em `cutscenes.gd`, novos at
 O Felipe gera modelos no **Meshy** e no **Tripo 3D** a partir de imagens de referência
 (`~/workspace/jogo-terror/modelos-referencia/`).
 
-- **Monstro:** `assets/modelos/monstro.glb` (otimizado: 2,5MB, 47k triângulos).
-  Hoje é estático, animado por código/shader. **Se vier versão com rig/esqueleto e
-  animações (idle, walk, run, jumpscare) do Meshy ou do Tripo, é só substituir o
-  arquivo**: `monster.gd` detecta o `AnimationPlayer` e usa as animações
-  automaticamente, sem refazer o jogo. Animação riggada fica muito melhor que por código.
+- **Monstro (v0.8):** `assets/modelos/monstro-quaternius.glb` — asset
+  **"Demon" do pack Ultimate Monsters, do Quaternius, licença CC0 1.0**
+  (domínio público, uso comercial liberado, sem atribuição obrigatória;
+  fonte: https://quaternius.com/packs/ultimatemonsters.html, baixado em
+  25/12/2026 a pedido do Felipe). Já vem **com rig e animações**
+  (Idle/Walk/Run/Punch/HitReact/Death), 6,7k triângulos, textura
+  1024, GLB de 540KB sem decoder; animações mapeadas por estado da IA
+  com velocidade casada com o deslocamento. Material escurecido pra
+  combinar com o terror. **O modelo Meshy antigo ficou guardado** em
+  `assets/modelos/reserva/monstro-meshy-original.glb` (fora do export):
+  se o Felipe não gostar do visual novo, volta trocando o MODEL_PATH.
+  Se um dia vier o Paciente 33 riggado do Meshy/Tripo, o slot é o mesmo.
 - **Props substituíveis:** coloque o GLB na pasta com o nome certo e reexporte;
   o jogo usa ele no lugar do prop procedural, já escalado:
   - `assets/modelos/cama.glb` — cama hospitalar enferrujada
@@ -159,6 +166,17 @@ O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
   pro polegar e sem sobreposição; joystick circular de verdade (era
   quadrado); botões de menu/morte/pausa/fim com o mesmo visual
   profissional de terror. Posições e funções mantidas.
+- **v0.8** — pedidos do Felipe: **monstro com rig de verdade** (asset
+  CC0 do Quaternius, ver seção Modelos 3D; idle/andar/correr/ataque
+  por estado, sem deslizar, jumpscare com Punch, modelo Meshy guardado
+  na reserva pra voltar se ele não aprovar o visual), **menu
+  redesenhado** (título forte com sombra vermelha, fio vermelho, como
+  jogar expansível, monstro em Idle ao fundo com luz piscando sutil) e
+  **músicas e sons**: trilha tensa de menu e tensão musical que sobe
+  com a caça/proximidade e acalma quando ele some, tudo sintetizado
+  por código (sem arquivos nem licença de terceiros), som de toque nos
+  botões, volume/mudo na pausa pelo botão Volume. Download não cresce:
+  o GLB novo (540KB) substitui o antigo (2,5MB) no export.
   *(build atual, versão bem visível no menu)*
 - **v1.0** — completa: modelo riggado quando o Felipe conseguir gerar,
   performance comprovada no moto g05
