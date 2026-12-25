@@ -156,7 +156,7 @@ func _build_environment() -> void:
 	e.background_color = Color(0.008, 0.008, 0.012)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.32, 0.36, 0.42)
-	e.ambient_light_energy = 0.22
+	e.ambient_light_energy = 0.36  # brilho mínimo jogável no aparelho
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.02, 0.02, 0.03)
@@ -475,6 +475,7 @@ func _on_caught() -> void:
 	audio.set_heart_rate(-1.0)
 	var base_fov: float = player.camera.fov
 	var tw := create_tween()
+	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)  # morte completa mesmo pausado/em pé
 	var state := {"t": 0.0}
 	tw.tween_method(func(v: float) -> void:
 		var e := 1.0 - pow(1.0 - v, 3.0)
@@ -502,6 +503,10 @@ func _on_caught() -> void:
 		hud.death_panel.visible = true)
 
 func _respawn() -> void:
+	get_tree().paused = false
+	portrait_paused = false
+	hud.set_pause(false)
+	hud.death_panel.visible = false
 	player.hidden = false
 	player.has_hide_center = false
 	hud.set_locker_view(false)
@@ -544,6 +549,7 @@ func _return_to_menu() -> void:
 	hud.set_locker_view(false)
 	hud.death_panel.visible = false
 	hud.end_panel.visible = false
+	hud.set_fade(0.0)
 	hud.set_game_visible(false)
 	hud.show_touch(false)
 	hud.set_prompt("")
@@ -553,6 +559,9 @@ func _return_to_menu() -> void:
 	world.open_elevator(0.0)
 	elevator_open_amount = 0.0
 	elevator_target = 0.0
+	elevator_state = 0
+	elevator_timer = 0.0
+	prompt_lock = 0.0
 	cine_light.visible = false
 	menu_light.visible = true
 	monster.stop()

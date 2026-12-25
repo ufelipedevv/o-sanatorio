@@ -266,7 +266,7 @@ func _physics_process(delta: float) -> void:
 				if vis.stared:
 					state = State.FROZEN
 				else:
-					desired_speed = 3.4 if vis.seen else 2.6
+					desired_speed = 3.9 if vis.seen else 3.3  # pega quem anda de costas; correndo (5.2) ainda escapa
 					if vis.seen:
 						last_seen = player.global_position
 						has_last_seen = true

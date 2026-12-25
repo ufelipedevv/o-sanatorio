@@ -1718,4 +1718,8 @@ func find_path(from: Vector3, to: Vector3) -> Array[Vector3]:
 		path.push_front(nav_nodes[cur])
 		cur = prev[cur]
 	path.append(to)
+	# remove o nó inicial: ele costuma ficar ATRÁS de quem anda e o
+	# monstro ficava voltando pra ele a cada repath (caça a ~1m/s)
+	if path.size() > 1:
+		path.pop_front()
 	return path

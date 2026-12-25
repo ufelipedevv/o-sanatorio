@@ -77,6 +77,9 @@ func _ready() -> void:
 	fade_rect.color = Color(0, 0, 0, 1)
 	fade_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# fade fica ABAIXO dos painéis (menu/morte/pausa/fim): era o bug da
+	# tela preta após o jumpscare — fade opaco cobria o "VOCÊ MORREU"
+	fade_rect.z_index = 5
 	add_child(fade_rect)
 
 func _label(text: String, size: int, color := Color(0.92, 0.92, 0.88)) -> Label:
@@ -330,6 +333,7 @@ func _build_touch() -> void:
 
 func _panel() -> VBoxContainer:
 	var dim := ColorRect.new()
+	dim.z_index = 10
 	dim.color = Color(0, 0, 0, 0.55)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
@@ -427,18 +431,25 @@ func _build_menu() -> void:
 func _build_death() -> void:
 	var box := _panel()
 	death_panel = box.get_parent()
-	var t := _label("ELE TE PEGOU", 72, Color(0.9, 0.15, 0.12))
+	var t := _label("VOCÊ MORREU", 76, Color(0.9, 0.15, 0.12))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(t)
-	var s := _label("Não olhe para trás... mas também não tire os olhos dele.\nVocê volta ao último checkpoint e mantém seus itens.", 25)
+	var s := _label("ELE TE PEGOU.\nNão olhe para trás... mas também não tire os olhos dele.\nVocê volta ao último checkpoint e mantém seus itens.", 25)
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(s)
-	var b := _button("Continuar do checkpoint", 30)
+	var b := _button("Continuar do checkpoint", 32)
+	b.custom_minimum_size = Vector2(460, 68)
 	b.pressed.connect(func() -> void:
 		death_panel.visible = false
 		continue_pressed.emit())
 	box.add_child(b)
+	var m := _button("Voltar ao menu", 30)
+	m.custom_minimum_size = Vector2(460, 64)
+	m.pressed.connect(func() -> void:
+		death_panel.visible = false
+		menu_pressed.emit())
+	box.add_child(m)
 
 func _build_pause() -> void:
 	var box := _panel()

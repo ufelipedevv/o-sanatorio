@@ -134,7 +134,13 @@ O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
   botão lateral, e o prompt "chamar" some pra sempre depois de abrir.
   Qualidade Automática em 5 degraus finos reagindo antes de cair
   abaixo de 30 FPS (janela curta + média móvel, cooldown pra não
-  piscar). Teste de integração cobre o fluxo pelo toque no MÃO.
+  piscar). Game over corrigido: depois do jumpscare a tela ficava
+  preta travada (o fade opaco cobria o painel de morte) — agora
+  aparece "VOCÊ MORREU" com Continuar do checkpoint / Voltar ao
+  menu, sem tela preta em nenhum caminho; monstro pega quem anda de
+  costas (caça não volta mais pro nó de navegação atrás dele).
+  Teste de integração cobre elevador pelo toque no MÃO e o fluxo de
+  morte completo.
   *(build atual, versão bem visível no menu)*
 - **v1.0** — completa: modelo riggado quando o Felipe conseguir gerar,
   performance comprovada no moto g05
