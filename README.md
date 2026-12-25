@@ -1,0 +1,84 @@
+# O SANATÓRIO — Não Olhe Para Trás (Godot)
+
+Jogo de terror 3D em primeira pessoa, refeito do zero no **Godot 4.3** a pedido do Felipe,
+depois que a versão em artefato web ficou com animações travadas, jumpscare ruim e
+cutscenes incompreensíveis. Publicado na web (GitHub Pages, export single-thread).
+O mesmo código está configurado para gerar **APK Android no futuro** (preset pronto),
+sem fork — agora a entrega é só web.
+
+## Como jogar
+- **Celular (horizontal):** joystick esquerdo anda, arrastar na direita olha,
+  botões MÃO (interagir/esconder), CORRER, AGACHAR, LUZ (lanterna), pausa.
+- **PC:** WASD + mouse, Shift corre, C/Ctrl agacha, E interage, F lanterna, Esc pausa.
+- Ele congela quando você encara com a lanterna. Ele corre quando você vira as costas.
+  Ache 3 fusíveis → religue o painel na Sala de Energia → pegue a chave na
+  Enfermaria → fuja pelo elevador. História só em cutscenes (com botão Pular).
+
+## Equipe fixa do jogo (subagentes)
+| Papel | Responsabilidade |
+|---|---|
+| Programador Godot | gameplay, IA do monstro, sistemas, saves/checkpoints |
+| Artista de Cenário | level design, iluminação, props, atmosfera |
+| Animador | animação do monstro, cutscenes, jumpscare |
+| Áudio | ambiente, efeitos, batimento, sustos (tudo sintetizado em `scripts/audio.gd`) |
+| Otimizador | performance no moto g05, qualidade adaptativa, tamanho do export |
+| Game Tester | avaliação crítica independente, relatório direto pro Felipe, sem passar pano |
+| Muse do Stanley (consultor) | consultor de código Godot e história/roteiro das cutscenes; contribuições chegam em texto pela conversa da conexão e a equipe integra — ele não edita o mesmo projeto ao mesmo tempo |
+
+## Estrutura (escalável)
+```
+scripts/main.gd       gerenciador: menu, atos, objetivos, jumpscare, qualidade
+scripts/world.gd      cenário procedural + itens + grafo de navegação da IA
+scripts/player.gd     primeira pessoa, lanterna/pilha, touch + desktop
+scripts/monster.gd    IA + animação (riggada se houver, senão por código)
+scripts/cutscenes.gd  cutscenes dirigidas por dados (planos + legendas)
+scripts/hud.gd        menu/HUD/touch/morte/pausa/FPS
+scripts/audio.gd      áudio 100% sintetizado, sem arquivos
+assets/modelos/       GLBs (monstro + props substituíveis)
+scenes/main.tscn      cena principal (monta tudo por código)
+```
+Capítulo 2 = novas salas em `world.gd`, novas cenas em `cutscenes.gd`, novos atos em `main.gd`.
+
+## Modelos 3D (Meshy / Tripo)
+O Felipe gera modelos no **Meshy** e no **Tripo 3D** a partir de imagens de referência
+(`~/workspace/jogo-terror/modelos-referencia/`).
+
+- **Monstro:** `assets/modelos/monstro.glb` (otimizado: 2,5MB, 47k triângulos).
+  Hoje é estático, animado por código/shader. **Se vier versão com rig/esqueleto e
+  animações (idle, walk, run, jumpscare) do Meshy ou do Tripo, é só substituir o
+  arquivo**: `monster.gd` detecta o `AnimationPlayer` e usa as animações
+  automaticamente, sem refazer o jogo. Animação riggada fica muito melhor que por código.
+- **Props substituíveis:** coloque o GLB na pasta com o nome certo e reexporte;
+  o jogo usa ele no lugar do prop procedural, já escalado:
+  - `assets/modelos/cama.glb` — cama hospitalar enferrujada
+  - `assets/modelos/cadeira_rodas.glb` — cadeira de rodas antiga
+  - `assets/modelos/gavetas_morgue.glb` — gavetas do morgue
+  - `assets/modelos/mesa_cirurgia.glb` — mesa de cirurgia com luminária
+  - Dica: gere, baixe em GLB, otimize pra poucos MB / dezenas de milhares de
+    triângulos (modelo pesado trava no moto g05) e coloque no Drive que a gente integra.
+
+## Publicação web (GitHub Pages)
+Push na `main` → GitHub Actions baixa Godot 4.3 + templates, decodifica os
+`*.glb.b64` (binário não entra pelo conector), importa, exporta Web single-thread
+e publica no Pages. URL: https://ufelipedevv.github.io/o-sanatorio/
+
+## APK Android (futuro, já configurado)
+Preset "Android" pronto em `export_presets.cfg`: app **O SANATÓRIO**, pacote
+`com.ufelipedevv.osanatorio`, arm64, landscape (orientação em `project.godot`),
+renderer Compatibility, permissões mínimas (nenhuma), controles touch já no jogo.
+Pra gerar: instalar templates Android + SDK, configurar a keystore de debug/release
+no editor (Editor Settings → Export → Android) e exportar o preset. **Não gerado
+nesta entrega, a pedido do Felipe.**
+
+## Qualidade / performance
+Renderer Compatibility, qualidade Automático/Alto/Médio/Baixo (resolução 3D,
+sombra da lanterna, partículas de poeira, névoa). Automático mede o FPS e ajusta
+sozinho. Contador de FPS opcional no menu de pausa.
+
+## Changelog / builds intermediárias
+O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
+- **v0.1** — cenário + controles (corredor, salas, joystick/teclado, lanterna)
+- **v0.2** — monstro/IA (modelo Meshy, congela encarado, corre de costas, armários)
+- **v0.3** — cutscenes + jumpscare + atos/objetivos + qualidade adaptativa *(build atual, versão visível no menu)*
+- **v1.0** — completa: modelo riggado, props GLB, performance comprovada no moto g05
+Cada build publica no mesmo link do GitHub Pages, atualizando a versão no menu.

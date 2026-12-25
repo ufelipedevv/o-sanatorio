@@ -1,0 +1,329 @@
+extends CharacterBody3D
+## Monstro (modelo do Meshy, sem rig): animação procedural FLUIDA por código
+## (delta time + interpolação) e IA clássica do jogo:
+## congela encarado com luz, corre quando não é olhado, ouve corrida.
+
+signal caught_player
+
+const MODEL_PATH := "res://assets/modelos/monstro.glb"
+const HEIGHT := 2.25
+
+enum State { IDLE, PATROL, HUNT, FROZEN, SEARCH, SCRIPTED, JUMPSCARE }
+var state: State = State.IDLE
+var active := false
+var world: Node = null
+var player: Node = null
+var audio: Node = null
+
+var model_root: Node3D
+var model_inner: Node3D
+var eye_glow: OmniLight3D
+var path: Array[Vector3] = []
+var target_pos := Vector3.ZERO
+var last_seen := Vector3.ZERO
+var has_last_seen := false
+var search_timer := 0.0
+var repath_timer := 0.0
+var anim_phase := 0.0
+var speed_smooth := 0.0
+var lean := 0.0
+var frozen_blend := 0.0
+var scripted_target := Vector3.ZERO
+var scripted_speed := 1.0
+var facing_yaw := 0.0
+var rng := RandomNumberGenerator.new()
+var anim_player: AnimationPlayer = null  # se o GLB vier riggado (Meshy/Tripo)
+var anim_state := ""
+
+func _ready() -> void:
+	rng.seed = 33
+	var capsule := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.36
+	cap.height = 2.1
+	capsule.shape = cap
+	capsule.position.y = 1.05
+	add_child(capsule)
+	model_root = Node3D.new()
+	add_child(model_root)
+	var packed: PackedScene = load(MODEL_PATH)
+	if packed:
+		model_inner = packed.instantiate()
+		# bounds do GLB: altura ~1.90 centrada na origem -> escala e apoia no chão
+		var s := HEIGHT / 1.90
+		model_inner.scale = Vector3.ONE * s
+		model_inner.position.y = HEIGHT / 2.0
+		model_inner.rotation.y = PI  # GLB do Meshy nasce de costas pro -Z do Godot
+		model_root.add_child(model_inner)
+		_apply_coat_shader(model_inner)
+		anim_player = model_inner.find_child("AnimationPlayer", true, false)
+		if anim_player:
+			print("Monstro riggado detectado, animações: ", anim_player.get_animation_list())
+	else:
+		push_error("Modelo do monstro não carregou: " + MODEL_PATH)
+	eye_glow = OmniLight3D.new()
+	eye_glow.light_color = Color(0.75, 0.85, 1.0)
+	eye_glow.light_energy = 0.0
+	eye_glow.omni_range = 1.6
+	eye_glow.position = Vector3(0, HEIGHT - 0.28, -0.25)
+	model_root.add_child(eye_glow)
+
+func _apply_coat_shader(node: Node) -> void:
+	# ondulação leve nas pontas do jaleco/dedos via vertex shader
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode diffuse_lambert, specular_schlick_ggx;
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap;
+uniform float sway = 1.0;
+void vertex() {
+	float h = clamp((1.0 - UV.y), 0.0, 1.0);
+	float w = pow(clamp(1.0 - (VERTEX.y + 0.95) / 1.9, 0.0, 1.0), 2.0);
+	VERTEX.x += sin(TIME * 2.1 + VERTEX.y * 4.0) * 0.012 * w * sway;
+	VERTEX.z += cos(TIME * 1.7 + VERTEX.x * 5.0) * 0.010 * w * sway;
+}
+void fragment() {
+	ALBEDO = texture(albedo_tex, UV).rgb;
+	NORMAL_MAP = texture(normal_tex, UV).rgb;
+	ROUGHNESS = 0.82;
+	SPECULAR = 0.35;
+}
+"""
+	for child in node.get_children():
+		_apply_coat_shader(child)
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var orig := mi.mesh.surface_get_material(i)
+			if orig is StandardMaterial3D:
+				var sm := ShaderMaterial.new()
+				sm.shader = shader
+				if orig.albedo_texture:
+					sm.set_shader_parameter("albedo_tex", orig.albedo_texture)
+				if orig.normal_texture:
+					sm.set_shader_parameter("normal_tex", orig.normal_texture)
+				mi.set_surface_override_material(i, sm)
+
+func setup(w: Node, p: Node, a: Node) -> void:
+	world = w
+	player = p
+	audio = a
+
+func teleport(pos: Vector3, yaw: float) -> void:
+	global_position = pos
+	facing_yaw = yaw
+	rotation.y = yaw
+	velocity = Vector3.ZERO
+	path.clear()
+
+func start_patrol() -> void:
+	active = true
+	state = State.PATROL
+	_pick_patrol_target()
+
+func stop() -> void:
+	active = false
+	state = State.IDLE
+	velocity = Vector3.ZERO
+
+func scripted_walk_to(pos: Vector3, speed: float) -> void:
+	state = State.SCRIPTED
+	scripted_target = pos
+	scripted_speed = speed
+	active = true
+
+func hear_noise(pos: Vector3, level: float) -> void:
+	if not active or state in [State.FROZEN, State.SCRIPTED, State.JUMPSCARE]:
+		return
+	var dist := global_position.distance_to(pos)
+	if level >= 0.9 and dist < 20.0:
+		last_seen = pos
+		has_last_seen = true
+		state = State.HUNT
+		repath_timer = 0.0
+	elif level >= 0.4 and dist < 9.0:
+		last_seen = pos
+		has_last_seen = true
+		if state == State.PATROL:
+			state = State.SEARCH
+			search_timer = 4.0
+			repath_timer = 0.0
+
+func _pick_patrol_target() -> void:
+	if world == null:
+		return
+	var nodes: Array = world.nav_nodes
+	target_pos = nodes[rng.randi() % nodes.size()]
+	path = world.find_path(global_position, target_pos)
+
+func _player_visible() -> Dictionary:
+	# retorna {seen, stared, dist}
+	var result := {"seen": false, "stared": false, "dist": 999.0}
+	if player == null:
+		return result
+	var eye: Vector3 = player.eye_pos()
+	var chest := global_position + Vector3(0, 1.5, 0)
+	var dist := eye.distance_to(chest)
+	result.dist = dist
+	if player.hidden:
+		return result
+	var to_monster := (chest - eye).normalized()
+	var look: Vector3 = player.look_dir()
+	var dot := look.dot(to_monster)
+	# linha de visão
+	var space := get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(eye, chest)
+	query.exclude = [player.get_rid(), get_rid()]
+	var hit := space.intersect_ray(query)
+	var los := hit.is_empty()
+	# jogador encarando o monstro com a lanterna acesa
+	if los and dot > 0.86 and dist < 18.0 and player.is_lit():
+		result.stared = true
+	# monstro percebe o jogador: perto, ou lanterna acesa em direção a ele, ou muito perto no escuro
+	var detect_range := 15.0 if player.is_lit() else 4.5
+	if player.crouching and not player.is_lit():
+		detect_range = 2.6
+	var facing := -global_transform.basis.z
+	var to_player := (eye - chest).normalized()
+	var in_fov := facing.dot(to_player) > 0.15 or dist < 3.2
+	if los and dist < detect_range and in_fov:
+		result.seen = true
+	return result
+
+func _physics_process(delta: float) -> void:
+	if player == null:
+		return
+	var vis := _player_visible()
+	var desired_speed := 0.0
+	var move_dir := Vector3.ZERO
+	if active:
+		match state:
+			State.PATROL:
+				desired_speed = 1.35
+				if vis.seen:
+					state = State.HUNT
+					repath_timer = 0.0
+				elif path.is_empty() or global_position.distance_to(target_pos) < 0.9:
+					_pick_patrol_target()
+			State.HUNT:
+				if vis.stared:
+					state = State.FROZEN
+				else:
+					desired_speed = 3.4 if vis.seen else 2.6
+					if vis.seen:
+						last_seen = player.global_position
+						has_last_seen = true
+						search_timer = 6.0
+					repath_timer -= delta
+					if repath_timer <= 0.0 and has_last_seen:
+						repath_timer = 0.45
+						path = world.find_path(global_position, last_seen)
+					if not vis.seen:
+						search_timer -= delta
+						if search_timer <= 0.0 or (has_last_seen and global_position.distance_to(last_seen) < 1.0):
+							state = State.SEARCH
+							search_timer = 5.0
+							_pick_patrol_target()
+			State.FROZEN:
+				desired_speed = 0.0
+				if not vis.stared:
+					state = State.HUNT
+					desired_speed = 4.3  # dispara quando viram as costas
+					repath_timer = 0.0
+			State.SEARCH:
+				desired_speed = 1.9
+				if vis.seen:
+					state = State.HUNT
+					repath_timer = 0.0
+				else:
+					search_timer -= delta
+					if path.is_empty() or global_position.distance_to(target_pos) < 0.9:
+						_pick_patrol_target()
+					if search_timer <= 0.0:
+						state = State.PATROL
+			State.SCRIPTED:
+				desired_speed = scripted_speed
+				path = [scripted_target]
+				if global_position.distance_to(scripted_target) < 0.25:
+					desired_speed = 0.0
+			_:
+				pass
+		# segue o caminho
+		while not path.is_empty() and global_position.distance_to(
+				Vector3(path[0].x, global_position.y, path[0].z)) < 0.55:
+			path.pop_front()
+		if not path.is_empty() and desired_speed > 0.0:
+			var tgt := path[0]
+			move_dir = Vector3(tgt.x - global_position.x, 0, tgt.z - global_position.z)
+			if move_dir.length() > 0.05:
+				move_dir = move_dir.normalized()
+		# captura
+		if state in [State.HUNT, State.PATROL, State.SEARCH] and not player.hidden:
+			if global_position.distance_to(player.global_position) < 1.25:
+				state = State.JUMPSCARE
+				caught_player.emit()
+	# velocidade suave (nada de arranque travado)
+	speed_smooth = lerpf(speed_smooth, desired_speed, 1.0 - exp(-3.2 * delta))
+	velocity.x = move_dir.x * speed_smooth
+	velocity.z = move_dir.z * speed_smooth
+	velocity.y = -4.0
+	if active or state == State.SCRIPTED:
+		move_and_slide()
+	# orientação suave na direção do movimento (ou encarando o jogador congelado)
+	var want_yaw := facing_yaw
+	if move_dir.length() > 0.05 and speed_smooth > 0.15:
+		want_yaw = atan2(-move_dir.x, -move_dir.z)
+	elif state == State.FROZEN and player:
+		var d: Vector3 = player.global_position - global_position
+		want_yaw = atan2(-d.x, -d.z)
+	facing_yaw = lerp_angle(facing_yaw, want_yaw, 1.0 - exp(-5.0 * delta))
+	rotation.y = facing_yaw
+	_animate(delta, vis)
+
+func _play_rigged_anim() -> void:
+	# Troca fácil pra modelo riggado: se houver AnimationPlayer com
+	# idle/walk/run (Meshy/Tripo), usa ele; senão, animação por código.
+	if anim_player == null:
+		return
+	var want := "idle"
+	if state == State.HUNT and speed_smooth > 2.2:
+		want = "run"
+	elif speed_smooth > 0.25:
+		want = "walk"
+	if want == anim_state:
+		return
+	for candidate in [want, "Idle", "Walk", "Run", "walking", "running"]:
+		if anim_player.has_animation(candidate):
+			anim_player.play(candidate)
+			anim_state = want
+			return
+
+func _animate(delta: float, vis: Dictionary) -> void:
+	_play_rigged_anim()
+	var t := Time.get_ticks_msec() / 1000.0
+	var speed_ratio := clampf(speed_smooth / 3.4, 0.0, 1.3)
+	anim_phase += delta * lerpf(1.6, 7.5, speed_ratio)
+	frozen_blend = lerpf(frozen_blend, 1.0 if state == State.FROZEN else 0.0,
+		1.0 - exp(-6.0 * delta))
+	# balanço com peso ao andar (sobe/desce + rola de lado), respiração parado
+	var bob := absf(sin(anim_phase)) * 0.055 * speed_ratio
+	var roll := sin(anim_phase) * 0.045 * speed_ratio
+	var breathe := sin(t * 1.15) * 0.012 * (1.0 - speed_ratio)
+	model_root.position.y = bob + breathe
+	model_root.rotation.z = roll
+	# inclinação pra frente ao caçar
+	var want_lean := 0.16 * speed_ratio + (0.10 if state == State.HUNT else 0.0)
+	lean = lerpf(lean, want_lean, 1.0 - exp(-3.0 * delta))
+	model_root.rotation.x = lean
+	# tremor contínuo e sutil quando encarado (não teleporte)
+	var tremor := frozen_blend
+	model_root.position.x = sin(t * 39.0) * 0.008 * tremor + sin(t * 27.0) * 0.006 * tremor
+	model_root.rotation.y = sin(t * 31.0) * 0.02 * tremor
+	# cabeça "olha" pro jogador: inclina o corpo todo levemente
+	if player and (state == State.FROZEN or state == State.HUNT):
+		var dy := clampf((player.eye_pos().y - (HEIGHT - 0.25)) * 0.12, -0.12, 0.12)
+		model_root.rotation.x += dy * frozen_blend
+	# olhos refletem a lanterna quando encarado
+	eye_glow.light_energy = lerpf(eye_glow.light_energy,
+		0.85 * frozen_blend if vis.get("stared", false) else 0.0, 1.0 - exp(-8.0 * delta))
