@@ -29,6 +29,7 @@ var fps_label: Label
 var crosshair: Label
 var vignette: ColorRect
 var fade_rect: ColorRect
+var fade_tween: Tween
 var menu_panel: Control
 var death_panel: Control
 var pause_panel: Control
@@ -440,7 +441,7 @@ func _cycle_quality() -> void:
 func set_volume_ui(pct: float) -> void:
 	volume_pct = pct
 	if volume_btn:
-		volume_btn.text = "Volume: %d%%%s" % [int(pct), " (mudo)" if pct <= 0.0 else ""]
+		volume_btn.text = "Volume: %d%%%s" % [int(pct), " (mudo)" if pct <= 0.0 else ""]  # %% = % literal
 
 func set_continue_available(v: bool) -> void:
 	if continue_save_btn:
@@ -502,7 +503,7 @@ func _build_menu() -> void:
 		else:
 			_entrar_tela_cheia_horizontal())
 	box.add_child(fs)
-	var version := _label("v0.8.2", 20, Color(0.91, 0.89, 0.82, 0.55))
+	var version := _label("v0.8.3", 20, Color(0.91, 0.89, 0.82, 0.55))
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(version)
 	box.add_theme_constant_override("separation", 10)
@@ -629,10 +630,19 @@ func show_act_card(text: String) -> void:
 	tw.tween_property(act_card, "modulate:a", 0.0, 0.9)
 
 func fade(to_alpha: float, dur: float) -> void:
-	var tw := create_tween()
-	tw.tween_property(fade_rect, "color:a", to_alpha, dur)
+	# v0.8.3: um fade novo mata o anterior. Sem isso, pular a cutscene
+	# acelerava o fim da cena, o main zerava o fade — e o tween antigo
+	# (fade pra preto do encerramento) continuava rodando por cima e
+	# deixava a tela preta pra sempre.
+	if fade_tween and fade_tween.is_valid():
+		fade_tween.kill()
+	fade_tween = create_tween()
+	fade_tween.tween_property(fade_rect, "color:a", to_alpha, dur)
 
 func set_fade(a: float) -> void:
+	if fade_tween and fade_tween.is_valid():
+		fade_tween.kill()
+	fade_tween = null
 	fade_rect.color.a = a
 
 func _process(delta: float) -> void:

@@ -192,19 +192,19 @@ func _tex_tiles() -> ImageTexture:
 			var bb: float
 			if lx < 3 or ly < 3:  # rejunte
 				var v := (0.75 + g * 0.5) * bottom_grime
-				r = 54.0 * v
-				gg = 60.0 * v
-				bb = 56.0 * v
+				r = 66.0 * v
+				gg = 72.0 * v
+				bb = 66.0 * v
 			else:
 				var v := tile_var[ty * 8 + (x >> 6)] * bottom_grime * glaze
 				v *= 0.84 + b * 0.32 + (g - 0.5) * 0.10
 				if lx < 7 or ly < 7:
-					v *= 1.20  # bisel pegando luz
+					v *= 1.08  # bisel pegando luz (suave: sem grade de bloco)
 				elif lx > 57 or ly > 121:
 					v *= 0.88
-				r = 34.0 * v
-				gg = 80.0 * v
-				bb = 72.0 * v
+				r = 52.0 * v
+				gg = 78.0 * v
+				bb = 70.0 * v
 				if g > 0.95 and b > 0.55:  # lasca: cerâmica clara
 					r = 148.0
 					gg = 150.0
@@ -254,9 +254,9 @@ func _tex_floor() -> ImageTexture:
 			var bb: float
 			if lx < 2 or ly < 2:
 				var v := 0.7 + g * 0.6
-				r = 36.0 * v
-				gg = 36.0 * v
-				bb = 34.0 * v
+				r = 74.0 * v
+				gg = 74.0 * v
+				bb = 68.0 * v
 			else:
 				var dark := ((x >> 6) + ty) & 1 == 1
 				var v := tile_var[ty * 8 + (x >> 6)]
@@ -268,13 +268,13 @@ func _tex_floor() -> ImageTexture:
 				elif g > 0.94:
 					v *= 1.13
 				if dark:
-					r = 54.0 * v
-					gg = 66.0 * v
-					bb = 63.0 * v
+					r = 92.0 * v
+					gg = 102.0 * v
+					bb = 96.0 * v
 				else:
-					r = 152.0 * v
-					gg = 148.0 * v
-					bb = 133.0 * v
+					r = 128.0 * v
+					gg = 124.0 * v
+					bb = 112.0 * v
 				var st := _f_stain[row + x] * 0.003922
 				var t := clampf((st - 0.62) * 2.5, 0.0, 1.0) * 0.5
 				if t > 0.0:  # mancha marrom antiga
@@ -305,13 +305,13 @@ func _tex_ceil() -> ImageTexture:
 			var bb: float
 			if lx < 2 or ly < 2:  # perfil T
 				var v := 0.8 + g * 0.4
-				r = 74.0 * v
-				gg = 74.0 * v
-				bb = 70.0 * v
+				r = 104.0 * v
+				gg = 104.0 * v
+				bb = 98.0 * v
 			else:
 				var v := 0.82 + b * 0.30 + (g - 0.5) * 0.08
 				if g > 0.92:
-					v *= 0.55  # furinhos da placa acústica
+					v *= 0.78  # furinhos da placa acústica
 				r = 150.0 * v
 				gg = 148.0 * v
 				bb = 140.0 * v
@@ -641,6 +641,14 @@ func _make_materials() -> void:
 	_mat_tex("poster_eye", _tex_poster("eye"), 0.92, 0.0, Vector3.ONE)
 	_mat_tex("poster_warn", _tex_poster("warn"), 0.92, 0.0, Vector3.ONE)
 	_mat_tex("clock", _tex_clock(), 0.6, 0.0, Vector3.ONE)
+	# remendo/mancha: translúcido e sem sombreamento próprio — mistura
+	# com a parede em vez de virar disco preto chapado
+	_flat("plaster_patch", Color(0.62, 0.58, 0.48, 0.42), 0.97)
+	_flat("plaster_dark", Color(0.16, 0.17, 0.15, 0.38), 0.97)
+	for pm in [mats.plaster_patch, mats.plaster_dark]:
+		pm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_flat("dark", Color(0.05, 0.05, 0.06))
 	_flat("trim", Color(0.07, 0.11, 0.10), 0.45)  # rodapé/moldura verde-escuro
 	_flat("red_paint", Color(0.55, 0.08, 0.06), 0.4)
@@ -728,6 +736,15 @@ func _queue_box(mat: Material, pos: Vector3, size: Vector3, rot_y := 0.0, shadow
 		_unit_box.size = Vector3.ONE
 	var basis := Basis(Vector3.UP, rot_y) * Basis.from_scale(size)
 	_queue_mm("box_" + str(mat.get_instance_id()), _unit_box, mat, Transform3D(basis, pos), shadow)
+
+# caixa com base livre (chanfro 45°, placa caída, entulho inclinado):
+# v0.8.3 anti-bloco — nem tudo no mundo é cubo alinhado aos eixos
+func _queue_box_basis(mat: Material, pos: Vector3, size: Vector3, basis: Basis) -> void:
+	if _unit_box == null:
+		_unit_box = BoxMesh.new()
+		_unit_box.size = Vector3.ONE
+	_queue_mm("box_" + str(mat.get_instance_id()), _unit_box, mat,
+		Transform3D(basis * Basis.from_scale(size), pos))
 
 func _queue_cyl(mat: Material, xf: Transform3D) -> void:
 	if _unit_cyl == null:
@@ -817,6 +834,12 @@ func _trim_run_x(x0: float, x1: float, z: float) -> void:
 	_queue_box(mats.trim, Vector3(mid, 0.07, z), Vector3(len, 0.14, 0.30))   # rodapé
 	_queue_box(mats.trim, Vector3(mid, 1.13, z), Vector3(len, 0.06, 0.31))   # moldura do azulejo
 	_queue_box(mats.trim, Vector3(mid, 3.31, z), Vector3(len, 0.16, 0.31))   # sanca
+	# v0.8.3 anti-bloco: chanfros 45° no topo do rodapé, da moldura e da
+	# sanca — a luz pega uma diagonal em vez de quina viva de cubo
+	var ch := Basis(Vector3.RIGHT, PI / 4)
+	_queue_box_basis(mats.trim, Vector3(mid, 0.145, z), Vector3(len, 0.055, 0.055), ch)
+	_queue_box_basis(mats.trim, Vector3(mid, 1.165, z), Vector3(len, 0.05, 0.05), ch)
+	_queue_box_basis(mats.trim, Vector3(mid, 3.225, z), Vector3(len, 0.07, 0.07), ch)
 
 func _trim_run_z(z0: float, z1: float, x: float) -> void:
 	var mid := (z0 + z1) / 2.0
@@ -824,6 +847,10 @@ func _trim_run_z(z0: float, z1: float, x: float) -> void:
 	_queue_box(mats.trim, Vector3(x, 0.07, mid), Vector3(0.30, 0.14, len))
 	_queue_box(mats.trim, Vector3(x, 1.13, mid), Vector3(0.31, 0.06, len))
 	_queue_box(mats.trim, Vector3(x, 3.31, mid), Vector3(0.31, 0.16, len))
+	var ch := Basis(Vector3.BACK, PI / 4)
+	_queue_box_basis(mats.trim, Vector3(x, 0.145, mid), Vector3(0.055, 0.055, len), ch)
+	_queue_box_basis(mats.trim, Vector3(x, 1.165, mid), Vector3(0.05, 0.05, len), ch)
+	_queue_box_basis(mats.trim, Vector3(x, 3.225, mid), Vector3(0.07, 0.07, len), ch)
 
 func _wall_run_x(x0: float, x1: float, z: float) -> void:
 	for c in _chunks(x0, x1, 3.4):
@@ -869,6 +896,11 @@ func _door_frame(door_x: float, z: float) -> void:
 	_queue_box(mats.wood, Vector3(door_x + 0.65, 1.12, z), Vector3(0.09, 2.25, 0.34), 0.0, true)
 	_queue_box(mats.wood, Vector3(door_x, 2.29, z), Vector3(1.48, 0.09, 0.34), 0.0, true)
 	_queue_box(mats.metal, Vector3(door_x, 0.013, z), Vector3(1.34, 0.026, 0.42))
+	# v0.8.3: cantos do batente arredondados (meia-cana de madeira)
+	for sx in [-0.65, 0.65]:
+		_queue_cyl(mats.wood, Transform3D(
+			Basis.from_scale(Vector3(0.045, 2.25, 0.045)),
+			Vector3(door_x + sx, 1.12, z)))
 
 # folha da porta aberta pra dentro da sala. Sem colisão: não bloqueia
 # passagem nem rota. v0.8.2 (auditoria): ângulo varia por sala — porta
@@ -993,6 +1025,50 @@ func _build_shell() -> void:
 	_sign("SAÍDA", Vector3(-19.84, 2.72, 0), PI / 2, Color(0.72, 0.82, 0.68), 1.15)
 	_queue_box(mats.exit_green, Vector3(-19.82, 2.47, 0), Vector3(0.04, 0.07, 0.9))
 	_build_wall_decor()
+	_build_antiblock_dressing()
+
+# v0.8.3 anti-Minecraft (feedback do Felipe: "tá muito parecido com
+# Minecraft"): o cenário lia como grade de cubos — xadrez de alto
+# contraste, rejunte duro, quinas vivas e repetição perfeita. Correções
+# baratas (tudo MultiMesh, nenhuma luz nova): contraste das grades
+# derrubado nas texturas, chanfros nas molduras, cabos caídos em
+# curva, placa de forro caída encostada e entulho inclinado.
+func _build_antiblock_dressing() -> void:
+	# cabos caídos atravessando o teto do corredor em curva (3 trechos)
+	for cx in [-11.0, 1.5, 13.0]:
+		var a := Vector3(cx, 3.28, -1.85)
+		var b := Vector3(cx + 0.35, 2.96, -0.6)
+		var c := Vector3(cx - 0.2, 2.90, 0.65)
+		var d := Vector3(cx + 0.15, 3.28, 1.85)
+		_queue_cyl_between(mats.dark, a, b, 0.018)
+		_queue_cyl_between(mats.dark, b, c, 0.018)
+		_queue_cyl_between(mats.dark, c, d, 0.018)
+	# fio solto pendurado perto da Ala Infantil
+	_queue_cyl_between(mats.dark, Vector3(-2.6, 3.3, 1.8), Vector3(-2.35, 2.55, 1.72), 0.014)
+	_queue_cyl_between(mats.dark, Vector3(-2.35, 2.55, 1.72), Vector3(-2.5, 2.1, 1.78), 0.014)
+	# placas de forro caídas encostadas na parede (inclinadas, não cubo)
+	_queue_box_basis(mats.ceil, Vector3(-5.6, 0.52, 1.62), Vector3(1.15, 1.05, 0.035),
+		Basis(Vector3.RIGHT, -0.42) * Basis(Vector3.UP, 0.12))
+	_queue_box_basis(mats.ceil, Vector3(11.8, 0.48, -1.66), Vector3(1.05, 0.95, 0.035),
+		Basis(Vector3.RIGHT, 0.46) * Basis(Vector3.UP, -0.2))
+	_queue_box_basis(mats.ceil, Vector3(4.9, 0.5, 7.55), Vector3(1.1, 1.0, 0.035),
+		Basis(Vector3.RIGHT, 0.4) * Basis(Vector3.UP, 0.3))
+	# entulho: pedaços inclinados e montinhos junto às paredes
+	for i in 26:
+		var ex := rng.randf_range(-19.0, 19.0)
+		var ez := (1.55 if i % 2 == 0 else -1.55) + rng.randf_range(-0.18, 0.18)
+		var es := rng.randf_range(0.07, 0.2)
+		_queue_box_basis(mats.wood if i % 3 else mats.paper,
+			Vector3(ex, es * 0.32, ez), Vector3(es, es * 0.55, es * 0.8),
+			Basis.from_euler(Vector3(rng.randf_range(-0.5, 0.5),
+				rng.randf() * TAU, rng.randf_range(-0.5, 0.5))))
+	for i in 10:  # entulho dentro da Ala Infantil, longe da porta
+		var es2 := rng.randf_range(0.08, 0.22)
+		_queue_box_basis(mats.paper,
+			Vector3(rng.randf_range(-2.4, 5.4), es2 * 0.3, rng.randf_range(5.8, 7.5)),
+			Vector3(es2, es2 * 0.5, es2 * 0.85),
+			Basis.from_euler(Vector3(rng.randf_range(-0.6, 0.6),
+				rng.randf() * TAU, rng.randf_range(-0.6, 0.6))))
 
 func _build_ceiling_corridor() -> void:
 	# vigas transversais dão ritmo e escala ao corredor comprido
@@ -1468,10 +1544,16 @@ func _build_ala_infantil() -> void:
 	_queue_box(mats.wood, Vector3(1.4, 0.015, 4.9), Vector3(3.4, 0.03, 2.2))
 	var block_mats: Array = [mats.wood, mats.paper, mats.trim, mats.rust]
 	for i in 14:
-		var bs := rng.randf_range(0.14, 0.24)
-		_queue_box(block_mats[i % 4],
-			Vector3(rng.randf_range(-1.8, 4.6), bs / 2.0, rng.randf_range(3.9, 5.9)),
-			Vector3(bs, bs, bs), rng.randf() * TAU)
+		# v0.8.3: brinquedo velho não é cubo perfeito alinhado — tamanhos
+		# irregulares e alguns tombados de lado
+		var bs := rng.randf_range(0.13, 0.23)
+		_queue_box_basis(block_mats[i % 4],
+			Vector3(rng.randf_range(-1.8, 4.6), bs * 0.42, rng.randf_range(3.9, 5.9)),
+			Vector3(bs, bs * rng.randf_range(0.7, 1.0), bs * rng.randf_range(0.8, 1.25)),
+			Basis.from_euler(Vector3(
+				rng.randf_range(-0.35, 0.35) if i % 3 == 0 else 0.0,
+				rng.randf() * TAU,
+				rng.randf_range(-0.35, 0.35) if i % 4 == 0 else 0.0)))
 	# bola esquecida no canto
 	var ball := MeshInstance3D.new()
 	var ball_mesh := SphereMesh.new()

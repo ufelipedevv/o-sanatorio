@@ -199,6 +199,21 @@ O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
   dessaturada), brilho/flutuação de item reduzidos e, ao religar a
   energia, a luz do centro do corredor volta fraca e piscando.
   Custo de performance zero: nenhuma luz/textura nova.
+- **v0.8.3** — feedback do Felipe no moto g05, três frentes:
+  (1) **preso na Ala Infantil**: o monstro chamado pela caixinha
+  nascia na porta e congelado virava parede viva — jogador e monstro
+  agora colidem só com o cenário (camadas separadas, captura segue
+  por distância), o monstro nasce ao lado da porta com graça curta;
+  (2) **pular cutscene deixava tudo preto**: o tween de fade do
+  encerramento continuava rodando depois do pulo e cobria a tela —
+  fade novo mata o anterior e o fim da cutscene nunca devolve o
+  controle com fade pendente; (3) **"parecido com Minecraft"**:
+  contraste do xadrez/azulejo/forro derrubado (sem grade dura),
+  chanfros 45° nas molduras, cantos de batente arredondados,
+  cabos caídos
+  em curva, placas de forro caídas, entulho inclinado, brinquedos
+  tombados e ambiente dessaturado com névoa de profundidade.
+  Tudo MultiMesh, nenhuma luz nova.
   *(build atual, versão visível no menu)*
 - **v1.0** — completa: modelo riggado quando o Felipe conseguir gerar,
   performance comprovada no moto g05

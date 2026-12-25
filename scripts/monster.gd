@@ -58,6 +58,10 @@ var detour_side := 1.0
 var stuck_count := 0
 
 func _ready() -> void:
+	# v0.8.3: monstro na camada 2, colidindo só com o cenário (camada 1):
+	# nunca vira parede viva numa porta. Ver player.gd.
+	collision_layer = 2
+	collision_mask = 1
 	rng.seed = 33
 	var capsule := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()

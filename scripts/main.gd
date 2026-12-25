@@ -159,12 +159,18 @@ func _build_environment() -> void:
 	e.background_mode = Environment.BG_COLOR
 	e.background_color = Color(0.008, 0.008, 0.012)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color(0.32, 0.36, 0.42)
-	e.ambient_light_energy = 0.36  # brilho mínimo jogável no aparelho
+	# v0.8.3 anti-bloco: ambiente quente e dessaturado + névoa um pouco
+	# mais presente — profundidade e gradiente em vez de cor chapada
+	e.ambient_light_color = Color(0.36, 0.35, 0.33)
+	e.ambient_light_energy = 0.34  # brilho mínimo jogável no aparelho
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	e.tonemap_exposure = 0.94
+	e.adjustment_enabled = true
+	e.adjustment_saturation = 0.82
+	e.adjustment_contrast = 1.06
 	e.fog_enabled = true
-	e.fog_light_color = Color(0.02, 0.02, 0.03)
-	e.fog_density = 0.028
+	e.fog_light_color = Color(0.025, 0.025, 0.028)
+	e.fog_density = 0.034
 	e.glow_enabled = false
 	env.environment = e
 	add_child(env)
@@ -414,8 +420,12 @@ func _try_interact() -> void:
 			_save_game()
 			_play_cutscene("caixinha_musica", func() -> void:
 				if monster_introduced:
-					monster.teleport(Vector3(-1.0, 0, 0.6), PI)
+					# v0.8.3: nasce AO LADO da porta, não nela — a saída
+					# da ala nunca fica bloqueada (bug do Felipe preso).
+					# Graça curta pra ele conseguir sair antes da caça.
+					monster.teleport(Vector3(2.6, 0, 0.4), PI / 2)
 					monster.start_patrol()
+					monster.grace_timer = 2.5
 					monster.hear_noise(player.global_position, 1.0)
 				else:
 					monster.set_dormant()
@@ -736,7 +746,7 @@ func _apply_quality(level: int) -> void:
 	# lanterna só cai nos degraus finais, poeira/névoa acompanham
 	var scales := [1.0, 0.88, 0.76, 0.64, 0.52]
 	var dusts := [90, 65, 45, 28, 16]
-	var fogs := [0.028, 0.031, 0.034, 0.038, 0.042]
+	var fogs := [0.034, 0.037, 0.040, 0.044, 0.048]
 	vp.scaling_3d_scale = scales[quality_level - 1]
 	player.spot.shadow_enabled = quality_level <= 3
 	player.dust.amount = dusts[quality_level - 1]

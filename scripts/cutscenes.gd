@@ -159,6 +159,7 @@ func _end() -> void:
 	if fill_light:
 		fill_light.visible = false
 	hud.set_subtitle("")
+	hud.set_fade(0.0)  # v0.8.3: nunca devolver o controle com fade pendente
 	hud.set_cinematic(false)
 	hud.skip_button.visible = false
 	finished.emit()

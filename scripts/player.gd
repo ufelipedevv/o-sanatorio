@@ -36,6 +36,12 @@ var dust: GPUParticles3D
 var capsule: CollisionShape3D
 
 func _ready() -> void:
+	# v0.8.3: jogador na camada 4, colidindo só com o cenário (camada 1).
+	# O monstro (camada 2) não bloqueia fisicamente a passagem — ele
+	# congelado na porta da Ala Infantil prendia o Felipe lá dentro.
+	# Captura continua por distância na IA, como sempre foi.
+	collision_layer = 4
+	collision_mask = 1
 	capsule = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.34
