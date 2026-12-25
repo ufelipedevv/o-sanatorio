@@ -25,6 +25,8 @@ var touch_crouch := false
 var bob_phase := 0.0
 var step_accum := 0.0
 var flicker_seed := 0.0
+var hide_center_yaw := 0.0
+var has_hide_center := false
 
 var head: Node3D
 var camera: Camera3D
@@ -92,6 +94,10 @@ func _ready() -> void:
 	head.add_child(dust)
 
 func set_view(y: float, p: float) -> void:
+	if hidden and has_hide_center:
+		# dentro do armário: olhar limitado pelas frestas (±35°)
+		y = hide_center_yaw + clampf(angle_difference(hide_center_yaw, y), -0.62, 0.62)
+		p = clampf(p, -0.45, 0.45)
 	yaw = y
 	pitch = clampf(p, -1.35, 1.35)
 	rotation.y = yaw
@@ -101,7 +107,7 @@ func look_delta(d: Vector2) -> void:
 	set_view(yaw - d.x * 0.0042, pitch - d.y * 0.0042)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not active or hidden:
+	if not active:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		look_delta(event.relative)
@@ -164,13 +170,13 @@ func _physics_process(delta: float) -> void:
 	camera.rotation.z = sin(bob_phase) * 0.006 * clampf(hspeed / WALK, 0.0, 1.4)
 
 func _update_flashlight(delta: float) -> void:
-	if flashlight_on and active:
+	if flashlight_on and active and not hidden:
 		battery = maxf(0.0, battery - delta * 0.55)
 		if battery <= 0.0:
 			flashlight_on = false
 	var t := Time.get_ticks_msec() / 1000.0
 	var energy := 0.0
-	if flashlight_on:
+	if flashlight_on and not hidden:  # lanterna apagada dentro do armário
 		energy = 3.2
 		# falha quando a pilha está fraca
 		if battery < 25.0:
@@ -179,11 +185,11 @@ func _update_flashlight(delta: float) -> void:
 				energy *= 0.15
 			energy *= lerpf(0.45, 1.0, battery / 25.0)
 	spot.light_energy = lerpf(spot.light_energy, energy, 1.0 - exp(-18.0 * delta))
-	fill.light_energy = 0.22 if flashlight_on else 0.05
-	dust.emitting = flashlight_on and active
+	fill.light_energy = 0.03 if hidden else (0.22 if flashlight_on else 0.05)
+	dust.emitting = flashlight_on and active and not hidden
 
 func is_lit() -> bool:
-	return flashlight_on and battery > 0.0
+	return flashlight_on and battery > 0.0 and not hidden
 
 func eye_pos() -> Vector3:
 	return head.global_position

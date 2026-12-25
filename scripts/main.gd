@@ -78,9 +78,9 @@ func _ready() -> void:
 	add_child(menu_cam)
 	cine_cam = Camera3D.new()
 	cine_light = SpotLight3D.new()
-	cine_light.spot_range = 20.0
-	cine_light.spot_angle = 42.0
-	cine_light.light_energy = 1.9
+	cine_light.spot_range = 22.0
+	cine_light.spot_angle = 50.0
+	cine_light.light_energy = 2.7
 	cine_light.light_color = Color(1.0, 0.96, 0.88)
 	cine_cam.add_child(cine_light)
 	cine_cam.fov = 58.0
@@ -155,6 +155,9 @@ func _start_game() -> void:
 	player.battery = 100.0
 	player.flashlight_on = true
 	player.hidden = false
+	player.has_hide_center = false
+	monster.grace_timer = 0.0
+	hud.set_locker_view(false)
 	player.position = checkpoint.pos
 	player.set_view(checkpoint.yaw, 0.0)
 	hud.show_menu(false)
@@ -325,14 +328,25 @@ func _enter_locker(it: Dictionary) -> void:
 	player.hidden = true
 	hidden_locker = it
 	pre_hide_pos = player.global_position
-	player.global_position = it.pos + Vector3(0, -0.9, 0)
+	# câmera dentro do armário, perto da porta, olhando pra fora pelas
+	# frestas (overlay no HUD). Frente do armário = +Z local girado.
+	var rot_y: float = it.get("rot_y", 0.0)
+	var front := Basis(Vector3.UP, rot_y) * Vector3(0, 0, 1)
+	var base_pos: Vector3 = it.get("base", it.pos - Vector3(0, 1.0, 0))
+	player.global_position = base_pos + front * 0.10
+	player.hide_center_yaw = atan2(-front.x, -front.z)
+	player.has_hide_center = true
+	player.set_view(player.hide_center_yaw, 0.0)
+	hud.set_locker_view(true)
 	audio.play("locker", -6.0)
-	hud.set_prompt("Escondido. Toque no botão de mão / E para sair.")
-	monster.hear_noise(player.global_position, 0.0)
+	hud.set_prompt("Escondido. Olhe pelas frestas. Mão/E para sair.")
 
 func _exit_locker() -> void:
 	player.hidden = false
+	player.has_hide_center = false
 	player.global_position = pre_hide_pos
+	hud.set_locker_view(false)
+	monster.grace_timer = 1.2  # 1s+ de graça: sem captura instantânea ao sair
 	audio.play("locker", -8.0)
 	hud.set_prompt("")
 
@@ -341,43 +355,60 @@ func _on_caught() -> void:
 		return
 	mode = Mode.DEAD
 	player.active = false
+	player.hidden = false
+	hud.set_locker_view(false)
 	hud.set_prompt("")
 	hud.set_game_visible(false)
 	hud.show_touch(false)
+	hud.set_danger(1.0)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	# JUMPSCARE: rosto centralizado avança pra câmera, iluminado, tremor legível
-	audio.play("scream", 2.0)
-	audio.play("sting", 0.0)
-	audio.set_heart_rate(-1.0)
+	# JUMPSCARE: rosto grande centrado avança rápido, bem iluminado,
+	# tremor violento mas legível, grito sincronizado com a chegada.
 	var eye: Vector3 = player.eye_pos()
 	var look: Vector3 = player.look_dir()
 	var start := monster.global_position
-	var face_target: Vector3 = eye + look * 0.78 - Vector3(0, 1.92, 0)
+	var face_target: Vector3 = eye + look * 0.62 - Vector3(0, 1.86, 0)
 	monster.teleport(start, atan2(-(eye.x - start.x), -(eye.z - start.z)))
-	player.spot.light_energy = 5.0
+	monster.state = monster.State.JUMPSCARE
+	player.flashlight_on = true
+	player.spot.light_energy = 6.0
+	player.fill.light_energy = 0.9
+	audio.play("scream", 2.5)
+	audio.play("sting", -1.0)
+	audio.set_heart_rate(-1.0)
+	var base_fov: float = player.camera.fov
 	var tw := create_tween()
 	var state := {"t": 0.0}
 	tw.tween_method(func(v: float) -> void:
 		var e := 1.0 - pow(1.0 - v, 3.0)
 		monster.global_position = start.lerp(face_target, e)
-		monster.model_root.position.x = sin(v * 90.0) * 0.03 * v
-		monster.model_root.rotation.z = sin(v * 70.0) * 0.06 * v
+		monster.model_root.position.x = sin(v * 95.0) * 0.035 * v
+		monster.model_root.rotation.z = sin(v * 75.0) * 0.07 * v
+		monster.model_root.rotation.x = 0.18 * v
 		player.camera.position = Vector3(
-			sin(v * 110.0) * 0.02 * v, cos(v * 95.0) * 0.02 * v, 0)
-	, 0.0, 1.0, 0.55)
-	tw.tween_interval(0.75)
+			sin(v * 120.0) * 0.022 * v, cos(v * 105.0) * 0.022 * v, 0)
+		player.camera.fov = lerpf(base_fov, base_fov - 9.0, e)
+	, 0.0, 1.0, 0.42)
+	tw.tween_interval(0.85)
 	tw.tween_callback(func() -> void:
 		hud.set_fade(1.0)
+		hud.set_danger(0.0)
 		player.camera.position = Vector3.ZERO
+		player.camera.fov = base_fov
 		monster.model_root.position.x = 0.0
 		monster.model_root.rotation.z = 0.0
+		monster.model_root.rotation.x = 0.0
 		hud.death_panel.visible = true)
 
 func _respawn() -> void:
 	player.hidden = false
+	player.has_hide_center = false
+	hud.set_locker_view(false)
 	player.global_position = checkpoint.pos
 	player.set_view(checkpoint.yaw, 0.0)
 	player.battery = maxf(player.battery, 60.0)
+	player.flashlight_on = true
+	monster.grace_timer = 1.0
 	monster.teleport(Vector3(14.0, 0, 0), PI / 2)
 	monster.start_patrol()
 	hud.set_fade(0.0)

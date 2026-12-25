@@ -1,9 +1,10 @@
-extends Node
+extends Node3D
 ## Áudio 100% sintetizado em código (sem arquivos): ambiente, passos,
 ## batimento, sustos, interações. Escalável: adicione sons em _make_*.
 
 const SR := 22050
 var players: Array[AudioStreamPlayer] = []
+var players3d: Array[AudioStreamPlayer3D] = []
 var ambient_player: AudioStreamPlayer
 var heart_player: AudioStreamPlayer
 var heart_timer := 0.0
@@ -15,6 +16,13 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		players.append(p)
+	for i in 8:
+		var p3 := AudioStreamPlayer3D.new()
+		p3.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		p3.unit_size = 2.2
+		p3.max_distance = 30.0
+		add_child(p3)
+		players3d.append(p3)
 	ambient_player = AudioStreamPlayer.new()
 	add_child(ambient_player)
 	heart_player = AudioStreamPlayer.new()
@@ -23,9 +31,9 @@ func _ready() -> void:
 	streams["heart"] = _make_heart()
 	streams["step"] = _make_noise_burst(0.09, 180.0, 0.5)
 	streams["step_run"] = _make_noise_burst(0.08, 240.0, 0.7)
-	streams["pickup"] = _make_tone_seq([660.0, 990.0], 0.09, 0.35)
-	streams["key"] = _make_tone_seq([1320.0, 1760.0, 1320.0], 0.07, 0.3)
-	streams["fuse_in"] = _make_tone_seq([220.0, 440.0, 880.0], 0.12, 0.4)
+	streams["pickup"] = _make_soft_pickup()
+	streams["key"] = _make_clink()
+	streams["fuse_in"] = _make_fuse_in()
 	streams["power"] = _make_power()
 	streams["sting"] = _make_sting()
 	streams["scream"] = _make_scream()
@@ -35,6 +43,9 @@ func _ready() -> void:
 	streams["click"] = _make_noise_burst(0.03, 2000.0, 0.4)
 	streams["breath"] = _make_breath()
 	streams["whisper"] = _make_whisper()
+	streams["monster_step"] = _make_monster_step(false)
+	streams["monster_step_run"] = _make_monster_step(true)
+	streams["monster_breath"] = _make_monster_breath()
 	ambient_player.stream = streams["ambient"]
 	ambient_player.volume_db = -16.0
 	ambient_player.play()
@@ -49,6 +60,28 @@ func play(name: String, volume_db := 0.0, pitch := 1.0) -> void:
 			p.pitch_scale = pitch * randf_range(0.96, 1.04)
 			p.play()
 			return
+
+func play_at(sname: String, pos: Vector3, volume_db := 0.0, pitch := 1.0) -> void:
+	# som posicional: volume/direção vêm da distância até a câmera
+	if not streams.has(sname):
+		return
+	for p3 in players3d:
+		if not p3.playing:
+			p3.global_position = pos
+			p3.stream = streams[sname]
+			p3.volume_db = volume_db
+			p3.pitch_scale = pitch * randf_range(0.94, 1.06)
+			p3.play()
+			return
+
+func monster_step(pos: Vector3, hunting: bool, speed_ratio: float) -> void:
+	play_at("monster_step_run" if hunting else "monster_step", pos,
+		lerpf(-7.0, 1.0, clampf(speed_ratio, 0.0, 1.0)),
+		lerpf(0.82, 1.12, clampf(speed_ratio, 0.0, 1.0)))
+
+func monster_breath(pos: Vector3, intensity: float) -> void:
+	play_at("monster_breath", pos, lerpf(-13.0, -3.0, clampf(intensity, 0.0, 1.0)),
+		lerpf(0.85, 1.18, clampf(intensity, 0.0, 1.0)))
 
 func set_heart_rate(dist: float) -> void:
 	# dist < 0 desliga. Quanto mais perto o monstro, mais rápido/forte.
@@ -149,13 +182,24 @@ func _make_sting() -> AudioStreamWAV:
 func _make_scream() -> AudioStreamWAV:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 99
+	var lp := 0.0
+	var phase := 0.0
 	var fn := func(t: float, u: float) -> float:
-		var f := lerpf(1400.0, 500.0, u) + sin(TAU * 30.0 * t) * 220.0
-		var v := sin(TAU * f * t) * 0.55 + sin(TAU * f * 1.5 * t) * 0.3
-		v += rng.randf_range(-0.25, 0.25)
-		var env := sin(PI * clampf(u * 1.15, 0.0, 1.0))
+		# altura despenca de ~1150 pra ~380Hz com vibrato áspero
+		var f := lerpf(1150.0, 380.0, pow(u, 0.7)) * (1.0 + 0.06 * sin(TAU * 27.0 * t))
+		phase += f / SR
+		var v := sin(TAU * phase) * 0.5
+		v += sin(TAU * phase * 2.02) * 0.22
+		v += sin(TAU * phase * 0.5) * 0.3  # sub-grave do peito
+		# raspagem de garganta: ruído filtrado modulado
+		lp += 0.32 * (rng.randf_range(-1.0, 1.0) - lp)
+		v += lp * 0.55 * (0.6 + 0.4 * sin(TAU * 31.0 * t))
+		# baque inicial sincronizado com o rosto chegando
+		if t < 0.22:
+			v += exp(-t * 22.0) * sin(TAU * 62.0 * t) * 0.9
+		var env := clampf(u * 14.0, 0.0, 1.0) * pow(1.0 - u, 0.65)
 		return v * env
-	return _wav(_pack(fn, 0.9))
+	return _wav(_pack(fn, 1.15))
 
 func _make_door() -> AudioStreamWAV:
 	var fn := func(t: float, u: float) -> float:
@@ -184,3 +228,64 @@ func _make_whisper() -> AudioStreamWAV:
 		var mod := 0.5 + 0.5 * sin(TAU * 3.7 * t) * sin(TAU * 1.3 * t)
 		return lp * mod * sin(PI * u) * 0.9
 	return _wav(_pack(fn, 1.8))
+
+func _make_monster_step(running: bool) -> AudioStreamWAV:
+	# pisada pesada descalça + arrasto: baque grave, nada de bipe
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 41 if running else 42
+	var lp := 0.0
+	var fn := func(t: float, u: float) -> float:
+		var thump := exp(-t * (16.0 if running else 11.0)) * sin(TAU * (52.0 if running else 46.0) * t) * 0.95
+		lp += 0.10 * (rng.randf_range(-1.0, 1.0) - lp)
+		var drag := lp * 1.1 * sin(PI * clampf(u * 1.25, 0.0, 1.0))
+		var creak := sin(TAU * (74.0 + 30.0 * u) * t) * 0.05 * (1.0 - u)
+		return thump + drag + creak
+	return _wav(_pack(fn, 0.42 if running else 0.55))
+
+func _make_monster_breath() -> AudioStreamWAV:
+	# respiração rasposa: entra chiando, sai tremendo
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	var lp := 0.0
+	var fn := func(t: float, u: float) -> float:
+		lp += 0.16 * (rng.randf_range(-1.0, 1.0) - lp)
+		var wheeze := sin(TAU * lerpf(720.0, 480.0, u) * t) * 0.035
+		var tremor := 0.75 + 0.25 * sin(TAU * 9.0 * t)
+		var env := sin(PI * pow(u, 0.8))
+		return (lp * 1.7 + wheeze) * env * tremor
+	return _wav(_pack(fn, 1.5))
+
+func _make_soft_pickup() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	var lp := 0.0
+	var fn := func(t: float, _u: float) -> float:
+		lp += 0.25 * (rng.randf_range(-1.0, 1.0) - lp)
+		var cloth := lp * exp(-t * 14.0) * 0.8
+		var body := exp(-t * 18.0) * sin(TAU * 150.0 * t) * 0.35
+		return cloth + body
+	return _wav(_pack(fn, 0.3))
+
+func _make_clink() -> AudioStreamWAV:
+	# chave de metal: parciais inarmônicos decaindo, sem melodia de arcade
+	var fn := func(t: float, _u: float) -> float:
+		var v := 0.0
+		for f in [2630.0, 3910.0, 5270.0]:
+			v += sin(TAU * f * t) * 0.14 * exp(-t * 26.0)
+		if t > 0.09:
+			v += sin(TAU * 3310.0 * (t - 0.09)) * 0.10 * exp(-(t - 0.09) * 30.0)
+		return v
+	return _wav(_pack(fn, 0.45))
+
+func _make_fuse_in() -> AudioStreamWAV:
+	# fusível encaixando: clique metálico + baque + zumbido curto
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8
+	var fn := func(t: float, _u: float) -> float:
+		var click := rng.randf_range(-0.5, 0.5) * exp(-t * 90.0)
+		var clunk := exp(-t * 20.0) * sin(TAU * 110.0 * t) * 0.6
+		var hum := 0.0
+		if t > 0.12:
+			hum = sin(TAU * 120.0 * t) * 0.16 * clampf((t - 0.12) * 6.0, 0.0, 1.0) * exp(-(t - 0.12) * 3.0)
+		return click + clunk + hum
+	return _wav(_pack(fn, 0.7))

@@ -101,6 +101,14 @@ O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
   rotação já no CSS do shell (canvas, carregamento e avisos nascem
   deitados desde o primeiro desenho, antes do JavaScript), sem piscar
   em vertical ao abrir, girar o aparelho ou entrar/sair da tela cheia
-  *(build atual, versão bem visível no menu)*
-- **v1.0** — completa: modelo riggado, props GLB, performance comprovada no moto g05
+- **v0.4** — os 4 modelos 3D do Felipe integrados e otimizados (cama,
+  cadeira de rodas, armário de gavetas, mesa de autópsia; 26,7MB → 2,2MB);
+  animação do monstro por código com peso (passo casado com o deslocamento,
+  respiração, tremor, cabeça seguindo o jogador), passos/respiração
+  posicionais, grito de jumpscare refeito, visão pelas frestas do armário
+  + graça ao sair, seta de objetivo discreta/opcional, cutscenes com tempo
+  de leitura e letterbox, MultiMesh na geometria repetida, sangue/papel de
+  borda irregular *(build atual, versão bem visível no menu)*
+- **v1.0** — completa: modelo riggado quando o Felipe conseguir gerar,
+  performance comprovada no moto g05
 Cada build publica no mesmo link do GitHub Pages, atualizando a versão no menu.

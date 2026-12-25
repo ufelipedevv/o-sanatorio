@@ -33,9 +33,11 @@ func _shot(from: Vector3, to: Vector3, look_from: Vector3, look_to: Vector3,
 		dur: float, subtitle: String) -> void:
 	if skip_requested:
 		return
+	# tempo de leitura garantido: legenda longa = plano mais longo
+	dur = maxf(dur, subtitle.length() / 15.0 + 1.4)
 	hud.set_subtitle(subtitle)
 	cam.global_position = from
-	cam.look_at(look_from, Vector3.UP)
+	cam.look_at(look_from, _safe_up(from, look_from))
 	var state := {"t": 0.0}
 	current_tween = create_tween()
 	current_tween.tween_method(func(v: float) -> void:
@@ -43,9 +45,14 @@ func _shot(from: Vector3, to: Vector3, look_from: Vector3, look_to: Vector3,
 		cam.global_position = from.lerp(to, e)
 		var target := look_from.lerp(look_to, e)
 		if cam.global_position.distance_squared_to(target) > 0.001:
-			cam.look_at(target, Vector3.UP)
+			cam.look_at(target, _safe_up(cam.global_position, target))
 	, 0.0, 1.0, dur)
 	await current_tween.finished
+
+func _safe_up(from: Vector3, target: Vector3) -> Vector3:
+	# olhar direto pro teto/chão: up paralelo quebra o look_at
+	var dir := (target - from).normalized()
+	return Vector3(0, 0, -1) if absf(dir.dot(Vector3.UP)) > 0.92 else Vector3.UP
 
 func _wait(sec: float) -> void:
 	if skip_requested:
@@ -58,6 +65,7 @@ func _begin() -> void:
 	playing = true
 	skip_requested = false
 	cam.current = true
+	hud.set_cinematic(true)
 	hud.skip_button.visible = true
 	hud.show_touch(false)
 	hud.set_prompt("")
@@ -65,6 +73,7 @@ func _begin() -> void:
 func _end() -> void:
 	playing = false
 	hud.set_subtitle("")
+	hud.set_cinematic(false)
 	hud.skip_button.visible = false
 	finished.emit()
 
@@ -175,6 +184,8 @@ func final_elevador() -> void:
 	var tw := create_tween()
 	tw.tween_method(func(v: float) -> void: world.open_elevator(1.0 - v), 0.0, 1.0, 1.6)
 	current_tween = tw
+	if skip_requested:
+		tw.set_speed_scale(60.0)
 	await tw.finished
 	audio.play("locker", -2.0)
 	hud.set_subtitle("As portas fecham no último instante. O elevador desce.")

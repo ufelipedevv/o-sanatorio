@@ -13,6 +13,10 @@ var nav_edges: Array = []
 var elevator_doors: Array[MeshInstance3D] = []
 var power_on := false
 var rng := RandomNumberGenerator.new()
+var mm_queues := {}  # chave -> {mesh, mat, xfs, shadow} p/ MultiMesh
+var bulb_mmi: MultiMeshInstance3D = null
+var _unit_box: BoxMesh = null
+var _unit_cyl: CylinderMesh = null
 
 const ROOMS := {
 	"quarto101": {"rect": Rect2(-20, -8, 8, 6), "door_x": -16.0, "side": -1, "name": "Quarto 101"},
@@ -32,6 +36,7 @@ func _ready() -> void:
 	_build_lights()
 	_build_items()
 	_build_nav()
+	_flush_multimesh()
 
 # ---------------------------------------------------------------- materiais
 func _noise_texture(base: Color, stain: Color, scale := 6.0, contrast := 0.5) -> ImageTexture:
@@ -91,6 +96,10 @@ func _make_materials() -> void:
 	_flat("lamp_on", Color(1.0, 0.95, 0.8), 0.4, 0.0, 3.0)
 	_flat("red_light", Color(1.0, 0.12, 0.08), 0.4, 0.0, 2.5)
 	_flat("paper", Color(0.72, 0.70, 0.62), 0.95)
+	mats.blood.albedo_color.a = 0.92
+	mats.blood.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mats.blood.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mats.paper.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 # ---------------------------------------------------------------- primitivas
 func box(parent: Node, pos: Vector3, size: Vector3, mat: Material, collide := true, shadow := true) -> MeshInstance3D:
@@ -124,8 +133,84 @@ func cyl(parent: Node, pos: Vector3, radius: float, height: float, mat: Material
 	mi.mesh = mesh
 	mi.position = pos
 	mi.rotation = rot
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 	return mi
+
+# ---------------------------------------------------------- MultiMesh
+# Geometria repetida (grades, frestas, gavetas, papéis, manchas, faixas)
+# vira 1 draw call por grupo em vez de dezenas de MeshInstance3D.
+func _queue_mm(key: String, mesh: Mesh, mat: Material, xf: Transform3D, shadow := false) -> void:
+	if not mm_queues.has(key):
+		mm_queues[key] = {"mesh": mesh, "mat": mat, "xfs": [], "shadow": shadow}
+	mm_queues[key].xfs.append(xf)
+
+func _queue_box(mat: Material, pos: Vector3, size: Vector3, rot_y := 0.0) -> void:
+	if _unit_box == null:
+		_unit_box = BoxMesh.new()
+		_unit_box.size = Vector3.ONE
+	var basis := Basis(Vector3.UP, rot_y) * Basis.from_scale(size)
+	_queue_mm("box_" + str(mat.get_instance_id()), _unit_box, mat, Transform3D(basis, pos))
+
+func _queue_cyl(mat: Material, xf: Transform3D) -> void:
+	if _unit_cyl == null:
+		_unit_cyl = CylinderMesh.new()
+		_unit_cyl.top_radius = 1.0
+		_unit_cyl.bottom_radius = 1.0
+		_unit_cyl.height = 1.0
+		_unit_cyl.radial_segments = 8
+	_queue_mm("cyl_" + str(mat.get_instance_id()), _unit_cyl, mat, xf)
+
+func _local_xf(origin: Vector3, rot_y: float, local_pos: Vector3, local_basis: Basis) -> Transform3D:
+	var rot := Basis(Vector3.UP, rot_y)
+	return Transform3D(rot * local_basis, origin + rot * local_pos)
+
+func _flush_multimesh() -> void:
+	for key in mm_queues:
+		var q: Dictionary = mm_queues[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = q.mesh
+		mm.instance_count = q.xfs.size()
+		for i in q.xfs.size():
+			mm.set_instance_transform(i, q.xfs[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = q.mat
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if q.shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mmi)
+		if key == "bulb":
+			bulb_mmi = mmi
+	mm_queues.clear()
+
+func _disc_mesh(seed_val: int, jitter: float) -> ArrayMesh:
+	# disco de borda irregular (mancha/papel), não retângulo perfeito
+	var r := RandomNumberGenerator.new()
+	r.seed = seed_val
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var n := 11
+	var radii: Array[float] = []
+	for i in n:
+		radii.append(1.0 - r.randf() * jitter)
+	for i in n:
+		var a0 := TAU * float(i) / n
+		var a1 := TAU * float(i + 1) / n
+		var p0 := Vector3(cos(a0) * radii[i], 0, sin(a0) * radii[i])
+		var p1 := Vector3(cos(a1) * radii[(i + 1) % n], 0, sin(a1) * radii[(i + 1) % n])
+		for v in [Vector3.ZERO, p1, p0]:
+			verts.append(v)
+			normals.append(Vector3.UP)
+			uvs.append(Vector2(v.x * 0.5 + 0.5, v.z * 0.5 + 0.5))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 func wall_x(x0: float, x1: float, z: float, door_x := INF) -> void:
 	# parede ao longo de X em z fixo, com vão de porta opcional (largura 1.3)
@@ -140,14 +225,20 @@ func wall_x(x0: float, x1: float, z: float, door_x := INF) -> void:
 			box(self, Vector3((d1 + x1) / 2, WALL_H / 2, z), Vector3(x1 - d1, WALL_H, 0.25), mats.wall)
 		box(self, Vector3(door_x, (WALL_H + 2.25) / 2, z), Vector3(1.3, WALL_H - 2.25, 0.25), mats.wall)
 		# batente
-		box(self, Vector3(d0, 1.12, z), Vector3(0.08, 2.25, 0.32), mats.wood, false)
-		box(self, Vector3(d1, 1.12, z), Vector3(0.08, 2.25, 0.32), mats.wood, false)
+		_queue_box(mats.wood, Vector3(d0, 1.12, z), Vector3(0.08, 2.25, 0.32))
+		_queue_box(mats.wood, Vector3(d1, 1.12, z), Vector3(0.08, 2.25, 0.32))
+		# faixa inferior dividida: não atravessa o vão da porta
+		if d0 > x0:
+			_queue_box(mats.wall_low, Vector3((x0 + d0) / 2, 0.55, z), Vector3(d0 - x0, 1.1, 0.27))
+		if x1 > d1:
+			_queue_box(mats.wall_low, Vector3((d1 + x1) / 2, 0.55, z), Vector3(x1 - d1, 1.1, 0.27))
+		return
 	# faixa inferior verde-hospital
-	box(self, Vector3((x0 + x1) / 2, 0.55, z), Vector3(x1 - x0, 1.1, 0.27), mats.wall_low, false, false)
+	_queue_box(mats.wall_low, Vector3((x0 + x1) / 2, 0.55, z), Vector3(x1 - x0, 1.1, 0.27))
 
 func wall_z(z0: float, z1: float, x: float) -> void:
 	box(self, Vector3(x, WALL_H / 2, (z0 + z1) / 2), Vector3(0.25, WALL_H, z1 - z0), mats.wall)
-	box(self, Vector3(x, 0.55, (z0 + z1) / 2), Vector3(0.27, 1.1, z1 - z0), mats.wall_low, false, false)
+	_queue_box(mats.wall_low, Vector3(x, 0.55, (z0 + z1) / 2), Vector3(0.27, 1.1, z1 - z0))
 
 # ---------------------------------------------------------------- estrutura
 func _build_shell() -> void:
@@ -220,13 +311,20 @@ func _wall_corridor(z: float, doors: Array) -> void:
 			box(self, Vector3((x0 + x1) / 2, WALL_H / 2, z), Vector3(x1 - x0, WALL_H, 0.25), mats.wall)
 		else:
 			box(self, Vector3((x0 + x1) / 2, (WALL_H + 2.25) / 2, z), Vector3(x1 - x0, WALL_H - 2.25, 0.25), mats.wall)
-			box(self, Vector3(x0, 1.12, z), Vector3(0.08, 2.25, 0.32), mats.wood, false)
-			box(self, Vector3(x1, 1.12, z), Vector3(0.08, 2.25, 0.32), mats.wood, false)
+			_queue_box(mats.wood, Vector3(x0, 1.12, z), Vector3(0.08, 2.25, 0.32))
+			_queue_box(mats.wood, Vector3(x1, 1.12, z), Vector3(0.08, 2.25, 0.32))
 		i += 1
-	box(self, Vector3(0, 0.55, z), Vector3(40, 1.1, 0.27), mats.wall_low, false, false)
+	# faixa verde só nos trechos de parede, nunca cruzando as portas
+	i = 0
+	while i < cuts.size() - 1:
+		if i % 2 == 0:
+			var sx0: float = cuts[i]
+			var sx1: float = cuts[i + 1]
+			_queue_box(mats.wall_low, Vector3((sx0 + sx1) / 2, 0.55, z), Vector3(sx1 - sx0, 1.1, 0.27))
+		i += 1
 
 func _sign(text: String, pos: Vector3, side: int) -> void:
-	var plate := box(self, pos, Vector3(1.7, 0.34, 0.05), mats.dark, false, false)
+	_queue_box(mats.dark, pos, Vector3(1.7, 0.34, 0.05))
 	var label := Label3D.new()
 	label.text = text
 	label.font_size = 64
@@ -235,7 +333,6 @@ func _sign(text: String, pos: Vector3, side: int) -> void:
 	label.position = pos + Vector3(0, 0, -side * 0.045)
 	label.rotation.y = 0.0 if side < 0 else PI
 	add_child(label)
-	plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 # ---------------------------------------------------------------- salas/props
 # Props substituíveis: se existir assets/modelos/<nome>.glb (gerado pelo
@@ -243,10 +340,10 @@ func _sign(text: String, pos: Vector3, side: int) -> void:
 # lugar do prop procedural, escalado pra altura alvo. Sem o arquivo, usa o
 # procedural. Troca = só colocar o GLB na pasta e reexportar.
 const PROP_GLB := {
-	"cama": 0.95,          # cama-hospitalar.png
+	"cama": 1.17,          # modelo do Felipe: 2,10m comp. x 1,17 cabec.
 	"cadeira_rodas": 1.05, # cadeira-de-rodas.png
-	"gavetas_morgue": 2.3, # gavetas-morgue.png
-	"mesa_cirurgia": 1.9,  # mesa-cirurgia.png (com luminária)
+	"gavetas_morgue": 0.80, # modelo do Felipe: armario baixo de gavetas
+	"mesa_cirurgia": 0.95,  # modelo do Felipe: mesa de autopsia c/ saco
 }
 func _try_prop_glb(name: String, pos: Vector3, rot_y: float) -> bool:
 	var path := "res://assets/modelos/" + name + ".glb"
@@ -301,11 +398,14 @@ func _bed(pos: Vector3, rot_y: float, bloody := false) -> void:
 	box(g, Vector3(-0.85, 0.72, 0), Vector3(0.45, 0.12, 0.6), mats.sheet, false)
 	for sx in [-1.0, 1.0]:
 		for sz in [-0.42, 0.42]:
-			cyl(g, Vector3(sx, 0.3, sz), 0.03, 0.6, mats.metal)
+			_queue_cyl(mats.metal, _local_xf(pos, rot_y, Vector3(sx, 0.3, sz),
+				Basis.from_scale(Vector3(0.03, 0.6, 0.03))))
 		# grades da cabeceira/peseira
 		for k in 5:
-			cyl(g, Vector3(sx, 0.85, -0.4 + k * 0.2), 0.018, 0.65, mats.metal)
-		cyl(g, Vector3(sx, 1.16, 0), 0.025, 0.9, mats.metal, Vector3(PI / 2, 0, 0))
+			_queue_cyl(mats.metal, _local_xf(pos, rot_y, Vector3(sx, 0.85, -0.4 + k * 0.2),
+				Basis.from_scale(Vector3(0.018, 0.65, 0.018))))
+		_queue_cyl(mats.metal, _local_xf(pos, rot_y, Vector3(sx, 1.16, 0),
+			Basis.from_euler(Vector3(PI / 2, 0, 0)) * Basis.from_scale(Vector3(0.025, 0.9, 0.025))))
 	var body := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
@@ -323,10 +423,13 @@ func _locker(pos: Vector3, rot_y: float) -> void:
 	box(g, Vector3(0, 1.0, 0), Vector3(0.85, 2.0, 0.5), mats.metal)
 	box(g, Vector3(0, 1.0, 0.27), Vector3(0.72, 1.86, 0.04), mats.wall_low, false)
 	for k in 4:
-		box(g, Vector3(0, 1.72 - k * 0.09, 0.3), Vector3(0.45, 0.035, 0.02), mats.dark, false, false)
-	box(g, Vector3(0.28, 1.0, 0.31), Vector3(0.05, 0.22, 0.04), mats.dark, false, false)
+		_queue_box(mats.dark, pos + Basis(Vector3.UP, rot_y) * Vector3(0, 1.72 - k * 0.09, 0.3),
+			Vector3(0.45, 0.035, 0.02), rot_y)
+	_queue_box(mats.dark, pos + Basis(Vector3.UP, rot_y) * Vector3(0.28, 1.0, 0.31),
+		Vector3(0.05, 0.22, 0.04), rot_y)
 	interactables.append({"id": "locker_%d" % interactables.size(), "kind": "locker",
-		"node": g, "pos": pos + Vector3(0, 1.0, 0), "label": "Esconder no armário", "taken": false})
+		"node": g, "pos": pos + Vector3(0, 1.0, 0), "label": "Esconder no armário", "taken": false,
+		"rot_y": rot_y, "base": pos})
 
 func _table(pos: Vector3, rot_y: float, mat: Material) -> void:
 	var g := Node3D.new()
@@ -364,23 +467,41 @@ func _build_rooms() -> void:
 	# Enfermaria
 	_bed(Vector3(7.6, 0, 6.6), PI)
 	_bed(Vector3(12.4, 0, 6.6), PI, true)
-	if not _try_prop_glb("mesa_cirurgia", Vector3(10, 0, 7.0), PI):
-		_table(Vector3(10, 0, 7.3), 0, mats.metal)
+	_table(Vector3(10, 0, 7.3), 0, mats.metal)
 	_table(Vector3(7.2, 0, 3.2), PI / 2, mats.metal)
 	for k in 4:
 		box(self, Vector3(13.6, 0.5 + k * 0.55, 4.2), Vector3(0.7, 0.5, 1.6), mats.metal)
-	# Morgue: gavetas + mesas de autópsia
-	var morgue_glb := _try_prop_glb("gavetas_morgue", Vector3(10, 0, -7.4), 0.0)
+	# Morgue: parede de gavetas procedural (o GLB do Felipe e um armario
+	# baixo de gavetinhas, entra como movel extra) + mesas de autopsia
+	_try_prop_glb("gavetas_morgue", Vector3(13.55, 0, -5.6), -PI / 2)
+	var morgue_glb := false
+	if not morgue_glb:
+		# banco de gavetas: visual em MultiMesh, colisão única
+		var bank := StaticBody3D.new()
+		var bank_shape := CollisionShape3D.new()
+		var bank_box := BoxShape3D.new()
+		bank_box.size = Vector3(6.9, 2.7, 0.9)
+		bank_shape.shape = bank_box
+		bank_shape.position = Vector3(9.9, 1.35, -7.55)
+		bank.add_child(bank_shape)
+		add_child(bank)
+		var open_shape := CollisionShape3D.new()
+		var open_box := BoxShape3D.new()
+		open_box.size = Vector3(1.05, 0.68, 0.6)
+		open_shape.shape = open_box
+		open_shape.position = Vector3(9.3, 1.2, -6.85)
+		bank.add_child(open_shape)
 	for k in (0 if morgue_glb else 6):
 		for row in 3:
 			var open_amt := 0.55 if (k == 2 and row == 1) else 0.0
-			box(self, Vector3(7.0 + k * 1.15, 0.45 + row * 0.75, -7.55 + open_amt),
-				Vector3(1.05, 0.68, 0.85), mats.metal)
-			box(self, Vector3(7.0 + k * 1.15, 0.45 + row * 0.75, -7.1 + open_amt),
-				Vector3(0.4, 0.05, 0.05), mats.dark, false, false)
-	_table(Vector3(9.0, 0, -4.6), 0, mats.metal)
+			_queue_box(mats.metal, Vector3(7.0 + k * 1.15, 0.45 + row * 0.75, -7.55 + open_amt),
+				Vector3(1.05, 0.68, 0.85))
+			_queue_box(mats.dark, Vector3(7.0 + k * 1.15, 0.45 + row * 0.75, -7.1 + open_amt),
+				Vector3(0.4, 0.05, 0.05))
+	if not _try_prop_glb("mesa_cirurgia", Vector3(9.0, 0, -4.6), 0.0):
+		_table(Vector3(9.0, 0, -4.6), 0, mats.metal)
+		box(self, Vector3(9.0, 0.92, -4.6), Vector3(1.7, 0.16, 0.6), mats.sheet, false)
 	_table(Vector3(12.2, 0, -4.6), 0.1, mats.metal)
-	box(self, Vector3(9.0, 0.92, -4.6), Vector3(1.7, 0.16, 0.6), mats.sheet, false)
 	# Sala de energia: painel de fusíveis + geradores
 	var panel := box(self, Vector3(-19.7, 1.5, 5), Vector3(0.35, 1.7, 1.6), mats.rust)
 	panel.name = "FusePanel"
@@ -402,16 +523,22 @@ func _build_rooms() -> void:
 	# macas no corredor
 	_table(Vector3(-2, 0, -1.3), 0.05, mats.metal)
 	_table(Vector3(12.5, 0, 1.3), -0.04, mats.metal)
-	# papéis e manchas no chão
-	for i in 26:
+	# papéis e manchas de sangue: discos de borda irregular em MultiMesh
+	var paper_meshes := [_disc_mesh(11, 0.35), _disc_mesh(12, 0.45), _disc_mesh(13, 0.3)]
+	var blood_meshes := [_disc_mesh(21, 0.55), _disc_mesh(22, 0.65), _disc_mesh(23, 0.5)]
+	for i in 30:
 		var px := rng.randf_range(-19, 19)
 		var pz := rng.randf_range(-1.6, 1.6)
-		var p := box(self, Vector3(px, 0.012, pz), Vector3(0.3, 0.008, 0.42), mats.paper, false, false)
-		p.rotation.y = rng.randf() * TAU
-	for i in 8:
-		var b := box(self, Vector3(rng.randf_range(-18, 18), 0.01, rng.randf_range(-1.5, 1.5)),
-			Vector3(rng.randf_range(0.5, 1.3), 0.008, rng.randf_range(0.4, 0.9)), mats.blood, false, false)
-		b.rotation.y = rng.randf() * TAU
+		var basis := Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(
+			Vector3(rng.randf_range(0.14, 0.2), 1.0, rng.randf_range(0.18, 0.26)))
+		_queue_mm("paper%d" % (i % 3), paper_meshes[i % 3], mats.paper,
+			Transform3D(basis, Vector3(px, 0.012 + (i % 5) * 0.0007, pz)))
+	for i in 12:
+		var basis := Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(
+			Vector3(rng.randf_range(0.3, 0.75), 1.0, rng.randf_range(0.22, 0.5)))
+		_queue_mm("blood%d" % (i % 3), blood_meshes[i % 3], mats.blood,
+			Transform3D(basis, Vector3(rng.randf_range(-18, 18), 0.01 + (i % 4) * 0.0007,
+				rng.randf_range(-1.5, 1.5))))
 	# janelas gradeadas (fundo escuro) nas salas
 	for wx in [-16.0, -6.5, 10.0]:
 		_window(Vector3(wx, 2.0, 7.85), 0)
@@ -425,9 +552,12 @@ func _window(pos: Vector3, rot_y: float) -> void:
 	add_child(g)
 	box(g, Vector3.ZERO, Vector3(1.6, 1.5, 0.06), mats.dark, false, false)
 	for k in 5:
-		cyl(g, Vector3(-0.64 + k * 0.32, 0, 0.06), 0.02, 1.5, mats.rust)
-	box(g, Vector3(0, 0.78, 0.05), Vector3(1.7, 0.08, 0.1), mats.wood, false)
-	box(g, Vector3(0, -0.78, 0.05), Vector3(1.7, 0.08, 0.1), mats.wood, false)
+		_queue_cyl(mats.rust, _local_xf(pos, rot_y, Vector3(-0.64 + k * 0.32, 0, 0.06),
+			Basis.from_scale(Vector3(0.02, 1.5, 0.02))))
+	_queue_box(mats.wood, pos + Basis(Vector3.UP, rot_y) * Vector3(0, 0.78, 0.05),
+		Vector3(1.7, 0.08, 0.1), rot_y)
+	_queue_box(mats.wood, pos + Basis(Vector3.UP, rot_y) * Vector3(0, -0.78, 0.05),
+		Vector3(1.7, 0.08, 0.1), rot_y)
 
 func _wheelchair(pos: Vector3, rot_y: float) -> void:
 	if _try_prop_glb("cadeira_rodas", pos, rot_y):
@@ -450,8 +580,12 @@ func _build_props() -> void:
 
 # ---------------------------------------------------------------- luzes
 func _ceiling_light(pos: Vector3, flicker: bool, energy := 0.85) -> void:
-	var fixture := box(self, pos + Vector3(0, 0.12, 0), Vector3(1.3, 0.09, 0.35), mats.metal, false, false)
-	var bulb := box(self, pos, Vector3(1.2, 0.05, 0.26), mats.lamp_off, false, false)
+	_queue_box(mats.metal, pos + Vector3(0, 0.12, 0), Vector3(1.3, 0.09, 0.35))
+	if _unit_box == null:
+		_unit_box = BoxMesh.new()
+		_unit_box.size = Vector3.ONE
+	_queue_mm("bulb", _unit_box, mats.lamp_off,
+		Transform3D(Basis.from_scale(Vector3(1.2, 0.05, 0.26)), pos))
 	var omni := OmniLight3D.new()
 	omni.position = pos + Vector3(0, -0.25, 0)
 	omni.light_color = Color(0.85, 0.92, 0.85)
@@ -459,12 +593,15 @@ func _ceiling_light(pos: Vector3, flicker: bool, energy := 0.85) -> void:
 	omni.omni_range = 9.0
 	omni.omni_attenuation = 1.15
 	omni.shadow_enabled = false
+	omni.visible = false  # desligada não custa nada no Compatibility
+	omni.distance_fade_enabled = true
+	omni.distance_fade_begin = 13.0
+	omni.distance_fade_length = 6.0
 	add_child(omni)
-	var entry := {"light": omni, "bulb": bulb, "flicker": flicker, "energy": energy, "seed": rng.randf() * 100.0}
+	var entry := {"light": omni, "flicker": flicker, "energy": energy, "seed": rng.randf() * 100.0}
 	ceiling_lights.append(entry)
 	if flicker:
 		flicker_lights.append(entry)
-	fixture.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _build_lights() -> void:
 	for x in [-16.0, -8.0, 0.0, 8.0, 16.0]:
@@ -480,6 +617,9 @@ func _build_lights() -> void:
 		red.light_color = Color(1.0, 0.15, 0.1)
 		red.light_energy = 0.55
 		red.omni_range = 7.0
+		red.distance_fade_enabled = true
+		red.distance_fade_begin = 12.0
+		red.distance_fade_length = 6.0
 		add_child(red)
 		box(self, Vector3(x, 3.0, 0), Vector3(0.18, 0.12, 0.18), mats.red_light, false, false)
 
@@ -487,7 +627,9 @@ func set_power(on: bool) -> void:
 	power_on = on
 	for e in ceiling_lights:
 		e.light.light_energy = e.energy if on else 0.0
-		e.bulb.mesh.material = mats.lamp_on if on else mats.lamp_off
+		e.light.visible = on
+	if bulb_mmi:
+		bulb_mmi.material_override = mats.lamp_on if on else mats.lamp_off
 	var el := get_node_or_null("ElevatorLight")
 	if el:
 		el.mesh.material = mats.lamp_on if on else mats.red_light

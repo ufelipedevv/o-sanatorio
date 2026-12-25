@@ -42,6 +42,11 @@ var touch_buttons: Array[Button] = []
 var objective_pos := Vector3.ZERO
 var has_objective := false
 var show_fps := false
+var arrow_mode := 0  # 0 discreta (padrão) 1 desligada
+var locker_overlay: ColorRect
+var subtitle_bg: ColorRect
+var bar_top: ColorRect
+var bar_bottom: ColorRect
 var quality := 0  # 0 auto 1 alto 2 médio 3 baixo
 var hud_scale := 1.0
 
@@ -51,6 +56,7 @@ func _ready() -> void:
 	layer = 10
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_vignette()
+	_build_locker_overlay()
 	_build_game_hud()
 	_build_touch()
 	_build_menu()
@@ -116,20 +122,58 @@ void fragment() {
 	vignette.material = sm
 	add_child(vignette)
 
+func _build_locker_overlay() -> void:
+	# visão pelas frestas: faixas escuras com vãos na altura dos olhos,
+	# corredor visível entre elas (não é tela preta total)
+	locker_overlay = ColorRect.new()
+	locker_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	locker_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = """
+shader_type canvas_item;
+void fragment() {
+	vec2 uv = UV;
+	float slit = smoothstep(0.30, 0.335, uv.y) * (1.0 - smoothstep(0.375, 0.41, uv.y));
+	slit += smoothstep(0.44, 0.47, uv.y) * (1.0 - smoothstep(0.50, 0.53, uv.y));
+	slit += smoothstep(0.56, 0.585, uv.y) * (1.0 - smoothstep(0.615, 0.645, uv.y));
+	vec2 c = uv - vec2(0.5);
+	float edge = smoothstep(0.32, 0.72, length(c * vec2(1.15, 1.5)));
+	float a = clamp(0.94 - slit * 0.88 + edge * 0.25, 0.0, 0.97);
+	COLOR = vec4(vec3(0.0), a);
+}
+"""
+	var sm := ShaderMaterial.new()
+	sm.shader = sh
+	locker_overlay.material = sm
+	locker_overlay.visible = false
+	add_child(locker_overlay)
+
+func set_locker_view(v: bool) -> void:
+	if locker_overlay:
+		locker_overlay.visible = v
+
+func set_cinematic(v: bool) -> void:
+	if bar_top:
+		bar_top.visible = v
+		bar_bottom.visible = v
+	if subtitle_bg:
+		subtitle_bg.visible = v and subtitle_label.text != ""
+
 func set_danger(v: float) -> void:
 	var sm := vignette.material as ShaderMaterial
 	sm.set_shader_parameter("danger", clampf(v, 0.0, 1.0))
 	sm.set_shader_parameter("time_v", Time.get_ticks_msec() / 1000.0)
 
 func _build_game_hud() -> void:
-	objective_label = _label("", 27, Color(1.0, 0.92, 0.72))
+	objective_label = _label("", 24, Color(1.0, 0.92, 0.72, 0.92))
 	objective_label.position = Vector2(24, 16)
 	add_child(objective_label)
-	arrow_label = _label("➤", 34, Color(1.0, 0.8, 0.3))
-	arrow_label.position = Vector2(24, 52)
+	arrow_label = _label("➤", 21, Color(1.0, 0.82, 0.4, 0.6))
+	arrow_label.position = Vector2(24, 50)
+	arrow_label.pivot_offset = Vector2(11, 14)
 	add_child(arrow_label)
-	items_label = _label("", 25)
-	items_label.position = Vector2(24, 96)
+	items_label = _label("", 22, Color(0.92, 0.92, 0.88, 0.82))
+	items_label.position = Vector2(24, 82)
 	add_child(items_label)
 	fps_label = _label("", 20, Color(0.6, 1.0, 0.6))
 	fps_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -145,7 +189,32 @@ func _build_game_hud() -> void:
 	prompt_label.size = Vector2(520, 44)
 	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(prompt_label)
-	subtitle_label = _label("", 34, Color(1, 1, 1))
+	bar_top = ColorRect.new()
+	bar_top.color = Color(0, 0, 0, 0.92)
+	bar_top.anchor_right = 1.0
+	bar_top.offset_bottom = 52
+	bar_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar_top.visible = false
+	add_child(bar_top)
+	bar_bottom = ColorRect.new()
+	bar_bottom.color = Color(0, 0, 0, 0.92)
+	bar_bottom.anchor_left = 0.0
+	bar_bottom.anchor_right = 1.0
+	bar_bottom.anchor_top = 1.0
+	bar_bottom.anchor_bottom = 1.0
+	bar_bottom.offset_top = -52
+	bar_bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar_bottom.visible = false
+	add_child(bar_bottom)
+	subtitle_bg = ColorRect.new()
+	subtitle_bg.color = Color(0, 0, 0, 0.62)
+	subtitle_bg.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	subtitle_bg.position = Vector2(-580, -140)
+	subtitle_bg.size = Vector2(1160, 104)
+	subtitle_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	subtitle_bg.visible = false
+	add_child(subtitle_bg)
+	subtitle_label = _label("", 38, Color(1, 1, 1))
 	subtitle_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	subtitle_label.position = Vector2(-560, -130)
 	subtitle_label.size = Vector2(1120, 90)
@@ -331,7 +400,7 @@ func _build_menu() -> void:
 		else:
 			_entrar_tela_cheia_horizontal())
 	box.add_child(fs)
-	var version := _label("v0.3.5 — só horizontal, nenhuma tela em vertical", 26, Color(1.0, 0.85, 0.35))
+	var version := _label("v0.4 — modelos do Felipe + monstro com peso, frestas no armário", 26, Color(1.0, 0.85, 0.35))
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(version)
 	var controls := _label("Celular: joystick + arrastar pra olhar\nPC: WASD + mouse · Shift corre · C agacha · E interage · F lanterna", 21, Color(0.72, 0.72, 0.7))
@@ -344,7 +413,7 @@ func _build_death() -> void:
 	var t := _label("ELE TE PEGOU", 72, Color(0.9, 0.15, 0.12))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(t)
-	var s := _label("Não olhe para trás... mas também não tire os olhos dele.", 25)
+	var s := _label("Não olhe para trás... mas também não tire os olhos dele.\nVocê volta ao último checkpoint e mantém seus itens.", 25)
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(s)
@@ -369,6 +438,11 @@ func _build_pause() -> void:
 		q.text = "Qualidade: " + ["Automático", "Alto", "Médio", "Baixo"][quality]
 		quality_changed.emit(quality))
 	box.add_child(q)
+	var arrow_btn := _button("Seta de objetivo: Discreta", 26)
+	arrow_btn.pressed.connect(func() -> void:
+		arrow_mode = (arrow_mode + 1) % 2
+		arrow_btn.text = "Seta de objetivo: " + ["Discreta", "Desligada"][arrow_mode])
+	box.add_child(arrow_btn)
 	var fps := _button("Mostrar FPS: Não", 26)
 	fps.pressed.connect(func() -> void:
 		show_fps = not show_fps
@@ -412,6 +486,8 @@ func set_prompt(text: String) -> void:
 
 func set_subtitle(text: String) -> void:
 	subtitle_label.text = text
+	if subtitle_bg:
+		subtitle_bg.visible = text != "" and bar_top != null and bar_top.visible
 
 func show_act_card(text: String) -> void:
 	act_card.text = text
@@ -432,12 +508,17 @@ func _process(_delta: float) -> void:
 	if player_ref:
 		battery_bar.value = player_ref.battery
 		stamina_bar.value = player_ref.stamina
-		if has_objective:
+		if has_objective and arrow_label.visible:
 			var to: Vector3 = objective_pos - player_ref.global_position
 			var dist := Vector2(to.x, to.z).length()
 			var ang: float = atan2(-to.x, -to.z) - player_ref.yaw
 			arrow_label.rotation = -ang + PI / 2.0
-			arrow_label.text = "➤  %dm" % int(dist)
+			arrow_label.text = "➤"
+			# discreta: desvanece chegando perto, some a menos de 3m
+			var a := clampf((dist - 3.0) / 5.0, 0.0, 1.0) * 0.6
+			if arrow_mode == 1:
+				a = 0.0
+			arrow_label.modulate.a = a
 	if show_fps:
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	else:

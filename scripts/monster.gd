@@ -34,6 +34,15 @@ var facing_yaw := 0.0
 var rng := RandomNumberGenerator.new()
 var anim_player: AnimationPlayer = null  # se o GLB vier riggado (Meshy/Tripo)
 var anim_state := ""
+var prev_pos := Vector3.ZERO
+var step_index := 0
+var grace_timer := 0.0  # graça ao sair do armário: não captura instantâneo
+var breath_timer := 1.0
+var head_yaw := 0.0
+var shader_mats: Array[ShaderMaterial] = []
+var sway_smooth := 0.0
+var accel_lean := 0.0
+var prev_speed := 0.0
 
 func _ready() -> void:
 	rng.seed = 33
@@ -77,11 +86,20 @@ render_mode diffuse_lambert, specular_schlick_ggx;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap;
 uniform float sway = 1.0;
+uniform float breath = 0.0;
+uniform float hunt = 0.0;
 void vertex() {
-	float h = clamp((1.0 - UV.y), 0.0, 1.0);
-	float w = pow(clamp(1.0 - (VERTEX.y + 0.95) / 1.9, 0.0, 1.0), 2.0);
-	VERTEX.x += sin(TIME * 2.1 + VERTEX.y * 4.0) * 0.012 * w * sway;
-	VERTEX.z += cos(TIME * 1.7 + VERTEX.x * 5.0) * 0.010 * w * sway;
+	float low = pow(clamp(1.0 - (VERTEX.y + 0.95) / 1.9, 0.0, 1.0), 2.0);
+	VERTEX.x += sin(TIME * 2.1 + VERTEX.y * 4.0) * 0.014 * low * sway;
+	VERTEX.z += cos(TIME * 1.7 + VERTEX.x * 5.0) * 0.011 * low * sway;
+	// respiração: peito (y ~0.15..0.65 no espaço do GLB) expande de leve
+	float chest = smoothstep(0.05, 0.35, VERTEX.y) * (1.0 - smoothstep(0.55, 0.85, VERTEX.y));
+	VERTEX.x *= 1.0 + breath * 0.018 * chest;
+	VERTEX.z *= 1.0 + breath * 0.022 * chest;
+	// cabeça/ombros atrasam um tiquinho atrás do corpo ao caçar (peso)
+	float top = smoothstep(0.45, 0.95, VERTEX.y);
+	VERTEX.z += hunt * 0.02 * top;
+	VERTEX.x += sin(TIME * 1.3) * 0.006 * top * sway;
 }
 void fragment() {
 	ALBEDO = texture(albedo_tex, UV).rgb;
@@ -104,6 +122,7 @@ void fragment() {
 				if orig.normal_texture:
 					sm.set_shader_parameter("normal_tex", orig.normal_texture)
 				mi.set_surface_override_material(i, sm)
+				shader_mats.append(sm)
 
 func setup(w: Node, p: Node, a: Node) -> void:
 	world = w
@@ -112,6 +131,7 @@ func setup(w: Node, p: Node, a: Node) -> void:
 
 func teleport(pos: Vector3, yaw: float) -> void:
 	global_position = pos
+	prev_pos = pos
 	facing_yaw = yaw
 	rotation.y = yaw
 	velocity = Vector3.ZERO
@@ -194,6 +214,7 @@ func _player_visible() -> Dictionary:
 func _physics_process(delta: float) -> void:
 	if player == null:
 		return
+	grace_timer = maxf(0.0, grace_timer - delta)
 	var vis := _player_visible()
 	var desired_speed := 0.0
 	var move_dir := Vector3.ZERO
@@ -259,7 +280,7 @@ func _physics_process(delta: float) -> void:
 			if move_dir.length() > 0.05:
 				move_dir = move_dir.normalized()
 		# captura
-		if state in [State.HUNT, State.PATROL, State.SEARCH] and not player.hidden:
+		if state in [State.HUNT, State.PATROL, State.SEARCH] and not player.hidden and grace_timer <= 0.0:
 			if global_position.distance_to(player.global_position) < 1.25:
 				state = State.JUMPSCARE
 				caught_player.emit()
@@ -303,27 +324,82 @@ func _animate(delta: float, vis: Dictionary) -> void:
 	_play_rigged_anim()
 	var t := Time.get_ticks_msec() / 1000.0
 	var speed_ratio := clampf(speed_smooth / 3.4, 0.0, 1.3)
-	anim_phase += delta * lerpf(1.6, 7.5, speed_ratio)
+	# FASE POR DISTÂNCIA ANDADA (não por tempo): o passo casa com o
+	# deslocamento real, então o corpo não desliza sobre o chão.
+	var moved := Vector2(global_position.x - prev_pos.x, global_position.z - prev_pos.z).length()
+	prev_pos = global_position
+	var stride := lerpf(1.05, 1.75, speed_ratio)  # passada mais longa correndo
+	if moved < 1.0:  # ignora teleportes
+		anim_phase += moved / stride * PI
+	var new_step := int(floor(anim_phase / PI))
+	if new_step != step_index:
+		step_index = new_step
+		if audio and speed_smooth > 0.35 and active:
+			audio.monster_step(global_position, state == State.HUNT, speed_ratio)
 	frozen_blend = lerpf(frozen_blend, 1.0 if state == State.FROZEN else 0.0,
 		1.0 - exp(-6.0 * delta))
-	# balanço com peso ao andar (sobe/desce + rola de lado), respiração parado
-	var bob := absf(sin(anim_phase)) * 0.055 * speed_ratio
-	var roll := sin(anim_phase) * 0.045 * speed_ratio
-	var breathe := sin(t * 1.15) * 0.012 * (1.0 - speed_ratio)
-	model_root.position.y = bob + breathe
+	# respiração: lenta na patrulha, rápida/funda na caça, presa no congelado
+	var breath_rate := 1.15
+	var breath_depth := 1.0
+	if state == State.HUNT:
+		breath_rate = 2.6
+		breath_depth = 1.7
+	elif state == State.FROZEN:
+		breath_rate = 0.7
+		breath_depth = 0.45
+	var breath := sin(t * breath_rate) * breath_depth
+	# balanço com peso: sobe/desce 2x por passada + rola e desloca de lado
+	var bob := (-cos(anim_phase * 2.0) * 0.5 + 0.5) * 0.06 * speed_ratio
+	var roll := sin(anim_phase) * 0.055 * speed_ratio
+	var lateral := sin(anim_phase) * 0.05 * speed_ratio
+	model_root.position.y = bob + breath * 0.008 * (1.0 - speed_ratio * 0.6)
 	model_root.rotation.z = roll
-	# inclinação pra frente ao caçar
-	var want_lean := 0.16 * speed_ratio + (0.10 if state == State.HUNT else 0.0)
+	# inclinação pra frente ao caçar + tranco de aceleração (arrancada/freada)
+	var accel := (speed_smooth - prev_speed) / maxf(delta, 0.001)
+	prev_speed = speed_smooth
+	accel_lean = lerpf(accel_lean, clampf(accel * 0.012, -0.06, 0.09), 1.0 - exp(-4.0 * delta))
+	var want_lean := 0.13 * speed_ratio + (0.13 if state == State.HUNT else 0.0)
 	lean = lerpf(lean, want_lean, 1.0 - exp(-3.0 * delta))
-	model_root.rotation.x = lean
+	model_root.rotation.x = lean + accel_lean
+	# escala sutil de respiração no tronco inteiro (mesh única, sem rig)
+	var br := breath * 0.006 * (1.0 - speed_ratio * 0.5)
+	model_root.scale = Vector3(1.0 + br, 1.0 + br * 0.6, 1.0 + br * 1.3)
 	# tremor contínuo e sutil quando encarado (não teleporte)
 	var tremor := frozen_blend
-	model_root.position.x = sin(t * 39.0) * 0.008 * tremor + sin(t * 27.0) * 0.006 * tremor
-	model_root.rotation.y = sin(t * 31.0) * 0.02 * tremor
-	# cabeça "olha" pro jogador: inclina o corpo todo levemente
-	if player and (state == State.FROZEN or state == State.HUNT):
+	model_root.position.x = lateral + sin(t * 39.0) * 0.008 * tremor + sin(t * 27.0) * 0.006 * tremor
+	# cabeça/corpo seguem o jogador suavemente (offset de yaw limitado)
+	var want_head := 0.0
+	if player and state in [State.FROZEN, State.HUNT, State.SEARCH]:
+		var d: Vector3 = player.global_position - global_position
+		var to_player_yaw := atan2(-d.x, -d.z)
+		want_head = clampf(angle_difference(facing_yaw, to_player_yaw), -0.38, 0.38)
+		if state == State.SEARCH:
+			want_head *= 0.5
+	head_yaw = lerpf(head_yaw, want_head, 1.0 - exp(-3.5 * delta))
+	model_root.rotation.y = head_yaw + sin(anim_phase) * 0.05 * speed_ratio + sin(t * 31.0) * 0.02 * tremor
+	if player and state == State.FROZEN:
 		var dy := clampf((player.eye_pos().y - (HEIGHT - 0.25)) * 0.12, -0.12, 0.12)
 		model_root.rotation.x += dy * frozen_blend
-	# olhos refletem a lanterna quando encarado
-	eye_glow.light_energy = lerpf(eye_glow.light_energy,
-		0.85 * frozen_blend if vis.get("stared", false) else 0.0, 1.0 - exp(-8.0 * delta))
+	# shader do jaleco: ondula mais correndo, quase para congelado
+	var want_sway := lerpf(0.55, 1.9, speed_ratio) * (1.0 - frozen_blend * 0.85)
+	sway_smooth = lerpf(sway_smooth, want_sway, 1.0 - exp(-3.0 * delta))
+	for sm in shader_mats:
+		sm.set_shader_parameter("sway", sway_smooth)
+		sm.set_shader_parameter("breath", breath)
+		sm.set_shader_parameter("hunt", speed_ratio if state == State.HUNT else speed_ratio * 0.4)
+	# olhos refletem a lanterna quando encarado; brilho fraco na caça perto
+	var eye_target := 0.0
+	if vis.get("stared", false):
+		eye_target = 0.9 * frozen_blend
+	elif state == State.HUNT and vis.get("dist", 99.0) < 7.0:
+		eye_target = 0.28
+	eye_glow.light_energy = lerpf(eye_glow.light_energy, eye_target, 1.0 - exp(-8.0 * delta))
+	# respiração audível por distância/direção (áudio 3D cuida do resto)
+	if audio and active and player:
+		breath_timer -= delta
+		var dist := global_position.distance_to(player.global_position)
+		if breath_timer <= 0.0:
+			breath_timer = 1.5 if state == State.HUNT else (2.4 if state == State.FROZEN else 2.9)
+			if dist < 17.0 and state != State.JUMPSCARE:
+				var intensity := 1.0 if state == State.HUNT else (0.75 if state == State.FROZEN else 0.55)
+				audio.monster_breath(global_position + Vector3(0, 1.8, 0), intensity)
