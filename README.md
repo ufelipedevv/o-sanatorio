@@ -92,7 +92,11 @@ O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
   inteiro gira 90° no shell HTML e preenche a tela deitado, sem ele precisar
   girar o aparelho, sem faixas pretas e sem tela pedindo pra girar; toques,
   botões e joystick acompanham a rotação (coordenadas traduzidas no shell);
-  tela cheia sem barra do navegador continua *(build atual, versão bem
-  visível no menu)*
+  tela cheia sem barra do navegador continua
+- **v0.3.4** — correção do layout em retrato sem tela cheia: o canvas
+  girado agora é dimensionado e centrado pela área realmente visível da
+  página (`visualViewport`, já descontando a barra do navegador), sem
+  corte e sem metade preta; recalcula em resize/orientação/fullscreen
+  *(build atual, versão bem visível no menu)*
 - **v1.0** — completa: modelo riggado, props GLB, performance comprovada no moto g05
 Cada build publica no mesmo link do GitHub Pages, atualizando a versão no menu.

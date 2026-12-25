@@ -32,31 +32,13 @@ body {
 
 /* O jogo SÓ aparece na horizontal (regra do Felipe): com o celular em pé,
    o canvas inteiro gira 90° e preenche a tela deitado, sem faixas pretas
-   e sem tela pedindo pra girar. Deitado, funciona normal. */
-@media (orientation: landscape) {
-	#canvas {
-		width: 100dvw !important;
-		height: 100dvh !important;
-		transform: translate(-50%, -50%);
-	}
-}
-
-@media (orientation: portrait) {
-	#canvas {
-		width: 100dvh !important;
-		height: 100dvw !important;
-		transform: translate(-50%, -50%) rotate(90deg);
-	}
-
-	#status {
-		left: 50%;
-		top: 50%;
-		right: auto;
-		bottom: auto;
-		width: 100dvh;
-		height: 100dvw;
-		transform: translate(-50%, -50%) rotate(90deg);
-	}
+   e sem tela pedindo pra girar. Deitado, funciona normal.
+   O tamanho/posição exatos são calculados em JS a partir do visualViewport
+   (área realmente visível, já descontando a barra do navegador): usar
+   100dvh/100dvw aqui cortava e deslocava o jogo em retrato sem tela
+   cheia, porque a altura dinâmica não batia com a área visível. */
+#status {
+	transform-origin: center center;
 }
 
 #canvas:focus {
@@ -142,21 +124,102 @@ body {
       transporia os toques depois da rotação. */
 (function () {
 	var root = document.documentElement;
+	var canvas = document.getElementById('canvas');
+	var status = document.getElementById('status');
+
+	/* Área realmente visível da página: o visualViewport já desconta a
+	   barra do navegador e diz onde ela começa (offsetLeft/offsetTop).
+	   Sem visualViewport, cai pra área do documento. */
+	function visibleArea() {
+		var vv = window.visualViewport;
+		if (vv && vv.width > 0 && vv.height > 0) {
+			return {
+				width: vv.width,
+				height: vv.height,
+				left: vv.offsetLeft || 0,
+				top: vv.offsetTop || 0
+			};
+		}
+		return {
+			width: root.clientWidth,
+			height: root.clientHeight,
+			left: 0,
+			top: 0
+		};
+	}
 	function isPortrait() {
-		return root.clientHeight > root.clientWidth;
+		var area = visibleArea();
+		return area.height > area.width;
 	}
 	try {
 		Object.defineProperty(window, 'innerWidth', {
 			configurable: true,
-			get: function () { return isPortrait() ? root.clientHeight : root.clientWidth; }
+			get: function () {
+				var area = visibleArea();
+				return area.height > area.width ? area.height : area.width;
+			}
 		});
 		Object.defineProperty(window, 'innerHeight', {
 			configurable: true,
-			get: function () { return isPortrait() ? root.clientWidth : root.clientHeight; }
+			get: function () {
+				var area = visibleArea();
+				return area.height > area.width ? area.width : area.height;
+			}
 		});
 	} catch (e) { /* sem troca de medidas, a rotação visual continua */ }
 
-	var canvas = document.getElementById('canvas');
+	/* Dimensiona e posiciona o canvas (e a tela de carregamento) pra
+	   caber INTEIRO na área visível: em retrato, o elemento nasce
+	   deitado (largura = altura visível, altura = largura visível),
+	   centrado no meio da área visível e girado 90° — o retângulo
+	   visual final é exatamente a área visível, sem corte e sem
+	   metade preta, com ou sem barra do navegador. Em paisagem,
+	   preenche a área visível sem girar. */
+	function layout() {
+		var area = visibleArea();
+		var portrait = area.height > area.width;
+		var w = portrait ? area.height : area.width;
+		var h = portrait ? area.width : area.height;
+		var cx = area.left + area.width / 2;
+		var cy = area.top + area.height / 2;
+		var transform = portrait
+			? 'translate(-50%, -50%) rotate(90deg)'
+			: 'translate(-50%, -50%)';
+		[canvas, status].forEach(function (el) {
+			if (!el) {
+				return;
+			}
+			el.style.setProperty('position', 'fixed', 'important');
+			el.style.setProperty('left', cx + 'px', 'important');
+			el.style.setProperty('top', cy + 'px', 'important');
+			el.style.setProperty('right', 'auto', 'important');
+			el.style.setProperty('bottom', 'auto', 'important');
+			el.style.setProperty('width', w + 'px', 'important');
+			el.style.setProperty('height', h + 'px', 'important');
+			el.style.setProperty('transform', transform, 'important');
+		});
+	}
+	window.__sanatorioLayout = layout;
+	layout();
+	var relayout = function () {
+		layout();
+		/* Avisa o Godot pra redimensionar o buffer pro novo tamanho. */
+		window.dispatchEvent(new Event('resize'));
+	};
+	window.addEventListener('resize', layout);
+	window.addEventListener('orientationchange', function () {
+		relayout();
+		setTimeout(relayout, 100);
+		setTimeout(relayout, 350);
+	});
+	document.addEventListener('fullscreenchange', function () {
+		relayout();
+		setTimeout(relayout, 100);
+	});
+	if (window.visualViewport) {
+		window.visualViewport.addEventListener('resize', relayout);
+		window.visualViewport.addEventListener('scroll', layout);
+	}
 
 	/* Ponto na tela (retrato) -> coordenadas falsas que fazem o Godot
 	   acertar o ponto girado: gx/gy são as coordenadas no jogo deitado
