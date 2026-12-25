@@ -79,6 +79,10 @@ sozinho. Contador de FPS opcional no menu de pausa.
 O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
 - **v0.1** — cenário + controles (corredor, salas, joystick/teclado, lanterna)
 - **v0.2** — monstro/IA (modelo Meshy, congela encarado, corre de costas, armários)
-- **v0.3** — cutscenes + jumpscare + atos/objetivos + qualidade adaptativa *(build atual, versão visível no menu)*
+- **v0.3** — cutscenes + jumpscare + atos/objetivos + qualidade adaptativa
+- **v0.3.1** — correção urgente: botões respondem ao toque no celular
+  (`emulate_mouse_from_touch` ligado; labels/barras não bloqueiam toque;
+  toque nos botões não vira joystick/olhar) + botão Tela cheia no menu
+  *(build atual, versão visível no menu)*
 - **v1.0** — completa: modelo riggado, props GLB, performance comprovada no moto g05
 Cada build publica no mesmo link do GitHub Pages, atualizando a versão no menu.

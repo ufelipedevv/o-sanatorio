@@ -38,6 +38,7 @@ var look_id := -1
 var look_last := Vector2.ZERO
 var btn_run: Button
 var btn_crouch: Button
+var touch_buttons: Array[Button] = []
 var objective_pos := Vector3.ZERO
 var has_objective := false
 var show_fps := false
@@ -64,6 +65,7 @@ func _ready() -> void:
 
 func _label(text: String, size: int, color := Color(0.92, 0.92, 0.88)) -> Label:
 	var l := Label.new()
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
@@ -175,6 +177,7 @@ func _build_game_hud() -> void:
 
 func _bar(pos: Vector2, color: Color) -> ProgressBar:
 	var bar := ProgressBar.new()
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.min_value = 0
 	bar.max_value = 100
 	bar.value = 100
@@ -204,7 +207,14 @@ func _touch_button(text: String, anchor: int, pos: Vector2) -> Button:
 	sb.bg_color = Color(0.05, 0.05, 0.06, 0.45)
 	b.add_theme_stylebox_override("normal", sb)
 	touch_layer.add_child(b)
+	touch_buttons.append(b)
 	return b
+
+func _on_touch_button(pos: Vector2) -> bool:
+	for b in touch_buttons:
+		if b.visible and b.get_global_rect().grow(6.0).has_point(pos):
+			return true
+	return false
 
 func _build_touch() -> void:
 	touch_layer = Control.new()
@@ -276,7 +286,14 @@ func _build_menu() -> void:
 		q.text = "Qualidade: " + ["Automático", "Alto", "Médio", "Baixo"][quality]
 		quality_changed.emit(quality))
 	box.add_child(q)
-	var version := _label("v0.3 — cenário + monstro/IA + cutscenes/jumpscare (build de teste)", 20, Color(0.65, 0.68, 0.72))
+	var fs := _button("Tela cheia", 26)
+	fs.pressed.connect(func() -> void:
+		if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		else:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN))
+	box.add_child(fs)
+	var version := _label("v0.3.1 — correção: botões respondem ao toque no celular", 20, Color(0.65, 0.68, 0.72))
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(version)
 	var controls := _label("Celular: joystick + arrastar pra olhar\nPC: WASD + mouse · Shift corre · C agacha · E interage · F lanterna", 21, Color(0.72, 0.72, 0.7))
@@ -394,7 +411,9 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var e := event as InputEventScreenTouch
 		if e.pressed:
-			if e.position.x < vp.x * 0.42 and e.position.y > vp.y * 0.35 and joy_id == -1:
+			if _on_touch_button(e.position):
+				pass  # toque é do botão; não vira joystick nem olhar
+			elif e.position.x < vp.x * 0.42 and e.position.y > vp.y * 0.35 and joy_id == -1:
 				joy_id = e.index
 				joy_center = e.position
 				joy_base.global_position = e.position - Vector2(95, 95)
