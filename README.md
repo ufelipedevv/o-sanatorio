@@ -24,6 +24,7 @@ sem fork — agora a entrega é só web.
 | Otimizador | performance no moto g05, qualidade adaptativa, tamanho do export |
 | Game Tester | avaliação crítica independente, relatório direto pro Felipe, sem passar pano |
 | Muse do Stanley (consultor) | consultor de código Godot e história/roteiro das cutscenes; contribuições chegam em texto pela conversa da conexão e a equipe integra — ele não edita o mesmo projeto ao mesmo tempo |
+| Antigravity (programador) | entrou pra equipe em 25/12/2026 focado em performance/FPS numa branch separada; quem revisa, junta e publica é o Muse |
 
 ## Estrutura (escalável)
 ```
@@ -141,6 +142,16 @@ O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
   costas (caça não volta mais pro nó de navegação atrás dele).
   Teste de integração cobre elevador pelo toque no MÃO e o fluxo de
   morte completo.
+- **v0.7** — expansão do capítulo 1: **Ala Infantil** aberta no bolsão
+  norte do corredor (porta entre o Quarto 102 e a Enfermaria), com
+  caminhas, cavalinho de balanço, desenhos na parede, armário pra se
+  esconder e pilha. Segredo opcional: a **caixinha de música** — pegar
+  destrava cutscene extra de história e enche a pilha, mas a música
+  chama o monstro pra porta da ala. Primeira entrada na ala tem susto
+  sonoro (a caixinha toca sozinha). Área leve (MultiMesh, materiais
+  existentes, 1 luz fraca piscante) pra não piorar o FPS; o
+  Antigravity cuida da performance numa branch separada.
+  Planejamento do capítulo 2 em `CAPITULO-2-PLANEJAMENTO.md`.
   *(build atual, versão bem visível no menu)*
 - **v1.0** — completa: modelo riggado quando o Felipe conseguir gerar,
   performance comprovada no moto g05

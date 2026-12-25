@@ -351,6 +351,43 @@ func final_elevador() -> void:
 	await _wait(0.65)
 	_end()
 
+func caixinha_musica() -> void:
+	# v0.7 (segredo opcional): a caixinha toca e a Ala Infantil conta
+	# por que foi fechada. Função: recompensa de história + avisar que
+	# o som chama ele (o main solta o monstro na porta depois).
+	_begin()
+	monster.stop()
+	monster.visible = true
+	monster.anim_suspended = false
+	monster.teleport(Vector3(-1.0, 0, 1.1), PI)  # na porta da ala, de costas
+	monster.active = true
+	monster.state = monster.State.IDLE
+	hud.set_fade(0.0)
+	_light(2.4, 50.0, Color(0.85, 0.90, 1.0))
+	_fill(Vector3(3.4, 2.5, 4.6), 0.9, 6.0, Color(0.72, 0.80, 0.95))
+	_sfx("musicbox", -4.0)
+	# plano 1: as caminhas vazias, desenhos na parede ao fundo
+	await _shot(Vector3(-2.3, 1.55, 3.4), Vector3(-1.4, 1.5, 3.9),
+		Vector3(1.6, 0.75, 6.9), Vector3(2.6, 0.8, 6.9), 3.6,
+		"A Ala Infantil foi fechada numa noite só. As caminhas ficaram feitas.",
+		{"fov": Vector2(58, 55)})
+	# plano 2: cavalinho de balanço balançando sozinho (câmera em arco)
+	await _shot(Vector3(2.2, 1.25, 3.9), Vector3(2.7, 1.2, 4.35),
+		Vector3(3.6, 0.7, 5.2), Vector3(3.6, 0.75, 5.2), 3.4,
+		"Diziam que o Paciente 33 cantava para as crianças dormirem.",
+		{"fov": Vector2(56, 53)})
+	# plano 3: ele na porta da ala, ouvindo a caixinha — vira pra câmera
+	monster.scripted_walk_to(Vector3(-1.0, 0, 2.9), 0.5)
+	_sfx("sting", -6.0)
+	await _shot(Vector3(1.8, 1.6, 4.6), Vector3(1.35, 1.58, 4.35),
+		Vector3(-1.0, 1.55, 2.2), Vector3(-1.0, 1.65, 2.9), 3.6,
+		"A caixinha ainda toca a música dele. E ele ainda vem ouvir.",
+		{"fov": Vector2(55, 51)})
+	monster.stop()
+	hud.fade(1.0, 0.45)
+	await _wait(0.5)
+	_end()
+
 func _close_doors() -> void:
 	if skip_requested:
 		world.open_elevator(0.0)

@@ -43,6 +43,9 @@ func _ready() -> void:
 	streams["click"] = _make_noise_burst(0.03, 2000.0, 0.4)
 	streams["breath"] = _make_breath()
 	streams["whisper"] = _make_whisper()
+	# v0.7: caixinha de música da Ala Infantil (ninar desafinada)
+	streams["musicbox"] = _make_tone_seq(
+		[659.0, 784.0, 1047.0, 784.0, 880.0, 659.0, 587.0, 659.0, 523.0], 0.42, 0.30)
 	streams["monster_step"] = _make_monster_step(false)
 	streams["monster_step_run"] = _make_monster_step(true)
 	streams["monster_breath"] = _make_monster_breath()

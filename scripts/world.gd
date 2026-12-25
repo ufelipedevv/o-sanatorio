@@ -39,6 +39,8 @@ const ROOMS := {
 	"quarto103": {"rect": Rect2(-3, -8, 7, 6), "door_x": 0.5, "side": -1, "name": "Quarto 103"},
 	"enfermaria": {"rect": Rect2(6, 2, 8, 6), "door_x": 10.0, "side": 1, "name": "Enfermaria"},
 	"morgue": {"rect": Rect2(6, -8, 8, 6), "door_x": 10.0, "side": -1, "name": "Morgue"},
+	# v0.7 expansão: bolsão norte que era parede cega vira a Ala Infantil
+	"ala_infantil": {"rect": Rect2(-3, 2, 9, 6), "door_x": -1.0, "side": 1, "name": "Ala Infantil"},
 }
 
 func _ready() -> void:
@@ -937,8 +939,8 @@ func _build_shell() -> void:
 	var el := box(self, Vector3(19.78, 2.58, 0), Vector3(0.06, 0.13, 0.3), mats.red_light, false, false)
 	el.name = "ElevatorLight"
 	# paredes do corredor (com portas das salas)
-	# norte z=2: portas energia(-16), quarto102(-6.5), enfermaria(10)
-	_wall_corridor(2.0, [-16.0, -6.5, 10.0])
+	# norte z=2: portas energia(-16), quarto102(-6.5), ala infantil(-1), enfermaria(10)
+	_wall_corridor(2.0, [-16.0, -6.5, -1.0, 10.0])
 	# sul z=-2: portas quarto101(-16), quarto103(0.5), morgue(10)
 	_wall_corridor(-2.0, [-16.0, 0.5, 10.0])
 	# divisórias entre salas
@@ -953,7 +955,7 @@ func _build_shell() -> void:
 	wall_z(-8, -2, 6)
 	wall_z(-8, -2, 14)
 	# fecha bolsões sem porta (norte x[-12,-10],[-3,6],[14,20]; sul x[-12,-3],[4,6],[14,20])
-	for seg in [[-12.0, -10.0], [-3.0, 6.0], [14.0, 20.0]]:
+	for seg in [[-12.0, -10.0], [14.0, 20.0]]:  # x[-3,6] virou a Ala Infantil (v0.7)
 		_queue_box(mats.dark, Vector3((seg[0] + seg[1]) / 2, WALL_H / 2, 5), Vector3(seg[1] - seg[0], WALL_H, 0.25))
 	for seg in [[-12.0, -3.0], [4.0, 6.0], [14.0, 20.0]]:
 		_queue_box(mats.dark, Vector3((seg[0] + seg[1]) / 2, WALL_H / 2, -5), Vector3(seg[1] - seg[0], WALL_H, 0.25))
@@ -1080,7 +1082,7 @@ func _extinguisher(pos: Vector3, rot_y: float) -> void:
 func _build_wall_decor() -> void:
 	# cartazes no corredor
 	_poster("poster_cross", Vector3(-12.5, 1.78, 1.86), PI)
-	_poster("poster_eye", Vector3(-1.0, 1.78, 1.86), PI)
+	_poster("poster_eye", Vector3(-3.9, 1.78, 1.86), PI)  # -1.0 virou a porta da Ala Infantil
 	_poster("poster_warn", Vector3(6.0, 1.78, 1.86), PI)
 	_poster("poster_cross", Vector3(13.5, 1.78, 1.86), PI)
 	_poster("poster_eye", Vector3(-9.5, 1.78, -1.86), 0.0)
@@ -1389,8 +1391,89 @@ func _build_rooms() -> void:
 	# janelas gradeadas nas salas (noite azulada lá fora)
 	for wx in [-16.0, -6.5, 10.0]:
 		_window(Vector3(wx, 2.0, 7.85), PI, wx == 10.0)
+	_window(Vector3(1.5, 2.0, 7.85), PI, true)  # ala infantil: tábuas pregadas
+	_build_ala_infantil()
 	for wx in [-16.0, 0.5, 10.0]:
 		_window(Vector3(wx, 2.0, -7.85), 0, wx == 0.5)
+
+# ---------------------------------------------------------------- v0.7
+# EXPANSÃO: Ala Infantil no bolsão norte x[-3,6] z[2,8] (antes parede
+# cega). Tudo MultiMesh/materiais existentes + poucas colisões: o FPS já
+# está em 18 no moto g05 e a expansão não pode piorar isso. Uma luz de
+# teto fraca e piscante entra pelo loop de salas em _build_lights.
+func _build_ala_infantil() -> void:
+	# 3 caminhas ao longo da parede do fundo, uma virada
+	for k in 3:
+		var bx := -1.8 + k * 3.3
+		var tilt := 0.16 if k == 1 else 0.0
+		_queue_box(mats.metal, Vector3(bx, 0.32, 6.9), Vector3(1.55, 0.14, 0.8), tilt, true)
+		_queue_box(mats.sheet if k != 2 else mats.blood, Vector3(bx, 0.44, 6.9),
+			Vector3(1.45, 0.1, 0.72), tilt)
+		_queue_box(mats.sheet, Vector3(bx - 0.55, 0.53, 6.9), Vector3(0.34, 0.1, 0.5), tilt)
+		for sx in [-0.72, 0.72]:
+			for sz in [-0.34, 0.34]:
+				_queue_cyl(mats.metal, Transform3D(Basis.from_scale(Vector3(0.025, 0.62, 0.025)),
+					Vector3(bx + sx, 0.31, 6.9 + sz)))
+		for i in 6:  # grades laterais da caminha
+			_queue_cyl(mats.metal, Transform3D(Basis.from_scale(Vector3(0.014, 0.5, 0.014)),
+				Vector3(bx - 0.65 + i * 0.26, 0.62, 6.52)))
+		_collide(Vector3(bx, 0.45, 6.9), Vector3(1.55, 0.9, 0.85), tilt)
+	# tapete gasto no meio + blocos de brinquedo espalhados
+	_queue_box(mats.red_paint, Vector3(1.4, 0.015, 4.9), Vector3(3.4, 0.03, 2.2))
+	var block_mats: Array = [mats.red_paint, mats.battery, mats.key_glow, mats.wood]
+	for i in 14:
+		var bs := rng.randf_range(0.14, 0.24)
+		_queue_box(block_mats[i % 4],
+			Vector3(rng.randf_range(-1.8, 4.6), bs / 2.0, rng.randf_range(3.9, 5.9)),
+			Vector3(bs, bs, bs), rng.randf() * TAU)
+	# bola esquecida no canto
+	var ball := MeshInstance3D.new()
+	var ball_mesh := SphereMesh.new()
+	ball_mesh.radius = 0.19
+	ball_mesh.height = 0.38
+	ball_mesh.radial_segments = 12
+	ball_mesh.rings = 8
+	ball.mesh = ball_mesh
+	ball.material_override = mats.red_paint
+	ball.position = Vector3(-2.35, 0.19, 7.35)
+	add_child(ball)
+	# cavalinho de balanço (corpo, cabeça, patas e balancins)
+	var horse := Node3D.new()
+	horse.position = Vector3(3.6, 0, 5.2)
+	horse.rotation.y = -0.6
+	add_child(horse)
+	box(horse, Vector3(0, 0.62, 0), Vector3(0.85, 0.3, 0.26), mats.wood, false)
+	box(horse, Vector3(0.48, 0.88, 0), Vector3(0.34, 0.42, 0.2), mats.wood, false)
+	box(horse, Vector3(0.62, 0.78, 0), Vector3(0.3, 0.16, 0.16), mats.wood, false)
+	for sx in [-0.3, 0.3]:
+		for sz in [-0.16, 0.16]:
+			box(horse, Vector3(sx, 0.32, sz), Vector3(0.09, 0.5, 0.09), mats.wood, false)
+		box(horse, Vector3(0, 0.07, sx * 0.75), Vector3(1.25, 0.07, 0.09), mats.trim, false)
+	_collide(Vector3(3.6, 0.5, 5.2), Vector3(1.1, 1.0, 0.7), -0.6)
+	# mesinha baixa onde fica a caixinha de música + cadeirinhas caídas
+	_queue_box(mats.wood, Vector3(4.9, 0.55, 3.1), Vector3(1.1, 0.07, 0.8), 0.0, true)
+	for sx in [-0.48, 0.48]:
+		for sz in [-0.32, 0.32]:
+			_queue_box(mats.wood, Vector3(4.9 + sx, 0.26, 3.1 + sz), Vector3(0.07, 0.52, 0.07))
+	_collide(Vector3(4.9, 0.35, 3.1), Vector3(1.1, 0.7, 0.8))
+	for chair in [[4.0, 3.9, 0.4], [5.5, 4.3, 2.6]]:
+		_queue_box(mats.wood, Vector3(chair[0], 0.16, chair[1]),
+			Vector3(0.42, 0.05, 0.42), chair[2])
+		_queue_box(mats.wood, Vector3(chair[0], 0.42, chair[1]),
+			Vector3(0.42, 0.55, 0.05), chair[2])
+	# desenhos de criança na parede (papel, sem texto: história é cutscene)
+	for i in 6:
+		_queue_box(mats.paper, Vector3(-2.2 + i * 1.45, 1.45 + (i % 2) * 0.35, 7.86),
+			Vector3(0.55, 0.42, 0.02), 0.0)
+		_queue_box(block_mats[i % 4], Vector3(-2.2 + i * 1.45, 1.45 + (i % 2) * 0.35, 7.845),
+			Vector3(0.16, 0.24, 0.012), 0.0)
+	# armário pra se esconder dentro da ala + criado-mudo com a pilha
+	_locker(Vector3(5.55, 0, 2.45), PI)
+	_cabinet(Vector3(-2.2, 0, 3.0), 0.0)
+	# rastro pequeno de pegadas de sangue saindo da ala pro corredor
+	for i in 5:
+		_queue_box(mats.blood, Vector3(-1.0 + (0.14 if i % 2 == 0 else -0.14),
+			0.012, 4.6 - i * 0.55), Vector3(0.11, 0.02, 0.24))
 
 func _build_scatter() -> void:
 	# papéis e manchas: discos de borda irregular em MultiMesh
@@ -1538,13 +1621,14 @@ func _build_lights() -> void:
 		"morgue": [0.85, Color(0.70, 0.84, 0.96)],
 		"energia": [0.95, Color(1.0, 0.80, 0.58)],
 		"enfermaria": [0.95, Color(0.86, 0.92, 0.90)],
+		"ala_infantil": [0.7, Color(0.72, 0.80, 0.95)],  # azul frio, fraca
 	}
 	for id in ROOMS:
 		var r: Dictionary = ROOMS[id]
 		var rect: Rect2 = r.rect
 		var cfg: Array = room_light.get(id, [0.9, Color(0.94, 0.88, 0.76)])
 		_ceiling_light(Vector3(rect.get_center().x, WALL_H - 0.15, rect.get_center().y),
-			id == "morgue", cfg[0], cfg[1], 8.5)
+			id == "morgue" or id == "ala_infantil", cfg[0], cfg[1], 8.5)
 	# luz vermelha de emergência nas pontas do corredor (sempre acesa)
 	for x in [-19.0, 19.0]:
 		var red := OmniLight3D.new()
@@ -1615,6 +1699,16 @@ func _build_items() -> void:
 	_item("bat4", "battery", Vector3(16.5, 0.35, -1.4), "Pegar pilha", bat_build)
 	_item("bat5", "battery", Vector3(7.2, 1.0, 3.2), "Pegar pilha", bat_build)
 	_item("bat6", "battery", Vector3(-15.5, 1.45, 7.0), "Pegar pilha", bat_build)
+	# v0.7: segredo da Ala Infantil — caixinha de música (recompensa:
+	# cutscene extra + pilha cheia; custo: o monstro ouve e vem)
+	var relic_build := func(g: Node3D) -> void:
+		box(g, Vector3.ZERO, Vector3(0.34, 0.16, 0.26), mats.wood, false, false)
+		box(g, Vector3(0, 0.11, 0), Vector3(0.36, 0.05, 0.28), mats.red_paint, false, false)
+		cyl(g, Vector3(0.22, 0, 0), 0.035, 0.1, mats.key_glow, Vector3(0, 0, PI / 2))
+		cyl(g, Vector3(0, 0.2, 0), 0.05, 0.12, mats.key_glow)
+	_item("relic_musicbox", "relic", Vector3(4.9, 0.85, 3.1),
+		"Pegar a caixinha de música", relic_build)
+	_item("bat7", "battery", Vector3(-2.2, 0.82, 3.0), "Pegar pilha", bat_build)
 	# botão do elevador
 	interactables.append({"id": "elevator", "kind": "elevator", "node": null,
 		"pos": Vector3(19.6, 1.3, 1.6), "label": "Chamar o elevador", "taken": false})
@@ -1623,7 +1717,7 @@ func _build_items() -> void:
 
 func animate_items(t: float) -> void:
 	for it in interactables:
-		if it.kind in ["fuse", "key", "battery"] and not it.taken and it.node:
+		if it.kind in ["fuse", "key", "battery", "relic"] and not it.taken and it.node:
 			it.node.position.y = it.base_y + sin(t * 2.2 + it.phase) * 0.05
 			it.node.rotation.y = t * 1.4 + it.phase
 

@@ -30,6 +30,8 @@ var fuses_inserted := 0
 var has_key := false
 var monster_introduced := false
 var flashback_done := false
+var relic_found := false  # v0.7: segredo da Ala Infantil
+var ala_scare_done := false
 var checkpoint := {"act": 1, "pos": Vector3(-17.5, 0.1, -5.2), "yaw": -PI / 2}
 var near_item: Dictionary = {}
 var hidden_locker: Dictionary = {}
@@ -193,6 +195,8 @@ func _start_game() -> void:
 	has_key = false
 	monster_introduced = false
 	flashback_done = false
+	relic_found = false
+	ala_scare_done = false
 	world.set_power(false)
 	world.open_elevator(0.0)
 	elevator_open_amount = 0.0
@@ -270,7 +274,9 @@ func _update_objective() -> void:
 				hud.set_objective("Vá ao elevador, no fim do corredor", Vector3(19.6, 1.3, 0))
 		3:
 			hud.set_objective("Entre no elevador e fuja", Vector3(21.6, 1.2, 0))
-	hud.set_items("Fusíveis: %d/3%s" % [fuses, "   |   Chave do elevador" if has_key else ""])
+	hud.set_items("Fusíveis: %d/3%s%s" % [fuses,
+		"   |   Chave do elevador" if has_key else "",
+		"   |   Segredo: caixinha de música" if relic_found else ""])
 
 func _next_fuse_pos() -> Vector3:
 	for it in world.interactables:
@@ -394,6 +400,26 @@ func _try_interact() -> void:
 					return
 				_msg("Fusível encaixado (%d/3)" % fuses_inserted)
 				_update_objective()
+		"relic":
+			# segredo opcional da Ala Infantil: cutscene extra + pilha
+			# cheia, mas a música chama o monstro pra porta da ala
+			it.taken = true
+			it.node.visible = false
+			relic_found = true
+			player.battery = 100.0
+			audio.play("musicbox", -2.0)
+			_save_game()
+			_play_cutscene("caixinha_musica", func() -> void:
+				if monster_introduced:
+					monster.teleport(Vector3(-1.0, 0, 0.6), PI)
+					monster.start_patrol()
+					monster.hear_noise(player.global_position, 1.0)
+				else:
+					monster.set_dormant()
+				_msg("Segredo encontrado. A música chamou ele. Corra ou se esconda!")
+				_update_objective()
+				_enter_play())
+			return
 		"locker":
 			_enter_locker(it)
 		"elevator":
@@ -579,13 +605,13 @@ func _save_game() -> void:
 		return  # menu inicial sem jogo: não cria save vazio
 	var taken: Array = []
 	for it in world.interactables:
-		if it.taken and it.kind in ["fuse", "key"]:
+		if it.taken and it.kind in ["fuse", "key", "relic"]:
 			taken.append(it.id)
 	var data := {
 		"version": 1, "act": act, "fuses": fuses,
 		"fuses_inserted": fuses_inserted, "has_key": has_key,
 		"monster_introduced": monster_introduced,
-		"flashback_done": flashback_done,
+		"flashback_done": flashback_done, "relic_found": relic_found,
 		"power_on": world.power_on, "battery": player.battery,
 		"taken": taken,
 		"checkpoint": {"act": checkpoint.act,
@@ -630,6 +656,7 @@ func _continue_saved_game() -> void:
 	has_key = bool(data.get("has_key", false))
 	monster_introduced = bool(data.get("monster_introduced", false))
 	flashback_done = bool(data.get("flashback_done", false))
+	relic_found = bool(data.get("relic_found", false))
 	player.battery = clampf(float(data.get("battery", 100.0)), 25.0, 100.0)
 	player.flashlight_on = true
 	player.hidden = false
@@ -791,6 +818,14 @@ func _process(delta: float) -> void:
 			var threat: bool = monster.active and monster.introduced and monster.visible
 			hud.set_danger(clampf(1.0 - dist / 13.0, 0.0, 1.0) if threat else 0.0)
 			audio.set_heart_rate(dist if threat else -1.0)
+			# v0.7: primeira entrada na Ala Infantil — a caixinha toca sozinha
+			if not ala_scare_done and not relic_found \
+					and player.global_position.x > -3.0 and player.global_position.x < 6.0 \
+					and player.global_position.z > 2.4:
+				ala_scare_done = true
+				audio.play("musicbox", -14.0)
+				audio.play("whisper", -10.0)
+				_msg("Uma caixinha de música toca sozinha na Ala Infantil…")
 			# entrou no elevador?
 			if act == 3 and elevator_open_amount > 0.8 and player.global_position.x > 20.7:
 				_win()
@@ -843,6 +878,16 @@ func _run_shot_mode() -> void:
 			await get_tree().create_timer(0.4).timeout
 			_on_caught()
 			await get_tree().create_timer(0.45).timeout
+		"ala":  # v0.7: captura da Ala Infantil pra conferência visual
+			hud.show_menu(false)
+			world.set_power(true)
+			act = 2
+			player.position = Vector3(-1.0, 0.1, 3.1)
+			player.set_view(PI * 0.93, -0.06)
+			monster.set_dormant()
+			_update_objective()
+			_enter_play()
+			hud.show_touch(true)
 		"room":
 			hud.show_menu(false)
 			world.set_power(true)
