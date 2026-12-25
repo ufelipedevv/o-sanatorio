@@ -186,7 +186,20 @@ O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
   de andar/correr/atacar, ver seção Modelos 3D), material dessaturado
   pro clima hospitalar, jumpscare com ZombieSwipe, parado/congelado
   com balanço lento + tremor. Demon e Meshy guardados na reserva.
-  *(build atual, versão bem visível no menu)*
+- **v0.8.2** — auditoria sênior de level design e UI pedida pelo Felipe
+  (documento completo em `AUDITORIA-LEVEL-UI.md`), só cirurgia sem
+  refazer nada: HUD contextual (objetivo desbota, itens só ao mudar,
+  barras finas só quando importam, sem rótulo "Lanterna"), textos
+  secos de 1–4 palavras, botões de placa esmaltada (verde-azulejo
+  escuro, borda osso, canto quase reto; vermelho só alerta), portas
+  em ângulos diferentes por sala, simetria do corredor quebrada
+  (cadeiras/macas fora do par, maca leste vira gargalo, cartazes
+  tortos, papéis agrupados perto de portas, sangue alongado, gaveta
+  do morgue fora do centro, geradores assimétricos, Ala Infantil
+  dessaturada), brilho/flutuação de item reduzidos e, ao religar a
+  energia, a luz do centro do corredor volta fraca e piscando.
+  Custo de performance zero: nenhuma luz/textura nova.
+  *(build atual, versão visível no menu)*
 - **v1.0** — completa: modelo riggado quando o Felipe conseguir gerar,
   performance comprovada no moto g05
 Cada build publica no mesmo link do GitHub Pages, atualizando a versão no menu.

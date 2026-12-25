@@ -645,10 +645,10 @@ func _make_materials() -> void:
 	_flat("trim", Color(0.07, 0.11, 0.10), 0.45)  # rodapé/moldura verde-escuro
 	_flat("red_paint", Color(0.55, 0.08, 0.06), 0.4)
 	_flat("window_glow", Color(0.10, 0.17, 0.26), 0.9, 0.0, 0.55)  # noite lá fora
-	_flat("exit_green", Color(0.15, 0.85, 0.35), 0.5, 0.0, 1.8)
-	_flat("fuse_glow", Color(1.0, 0.75, 0.25), 0.4, 0.0, 2.2)
-	_flat("key_glow", Color(1.0, 0.85, 0.3), 0.3, 0.6, 1.6)
-	_flat("battery", Color(0.15, 0.55, 0.25), 0.5, 0.0, 0.7)
+	_flat("exit_green", Color(0.35, 0.55, 0.38), 0.5, 0.0, 0.7)
+	_flat("fuse_glow", Color(0.85, 0.62, 0.30), 0.4, 0.0, 0.9)
+	_flat("key_glow", Color(0.80, 0.66, 0.34), 0.3, 0.6, 0.7)
+	_flat("battery", Color(0.20, 0.42, 0.24), 0.5, 0.0, 0.3)
 	_flat("lamp_off", Color(0.42, 0.44, 0.40), 0.6)
 	_flat("lamp_on", Color(1.0, 0.93, 0.78), 0.4, 0.0, 2.4)
 	_flat("red_light", Color(1.0, 0.12, 0.08), 0.4, 0.0, 2.5)
@@ -870,27 +870,51 @@ func _door_frame(door_x: float, z: float) -> void:
 	_queue_box(mats.wood, Vector3(door_x, 2.29, z), Vector3(1.48, 0.09, 0.34), 0.0, true)
 	_queue_box(mats.metal, Vector3(door_x, 0.013, z), Vector3(1.34, 0.026, 0.42))
 
-# folha da porta aberta encostada na parede interna da sala (antes era só
-# um buraco na parede). Sem colisão: encostada, não bloqueia passagem nem rota.
+# folha da porta aberta pra dentro da sala. Sem colisão: não bloqueia
+# passagem nem rota. v0.8.2 (auditoria): ângulo varia por sala — porta
+# quase fechada no 101, bem aberta no 102 — ângulo de porta vira
+# informação e quebra o espelhamento norte/sul do corredor.
 func _door_leaf(door_x: float, z: float, side: int, hinge_left: bool) -> void:
 	var dir := -1.0 if hinge_left else 1.0
-	var cx := door_x + dir * 1.25
-	var cz := z + side * 0.21
-	_queue_box(mats.wood, Vector3(cx, 1.09, cz), Vector3(1.2, 2.18, 0.055), 0.0, true)
-	# painéis rebaixados + chapa de proteção embaixo
-	_queue_box(mats.dark, Vector3(cx, 0.58, cz + side * 0.035), Vector3(0.88, 0.78, 0.02))
-	_queue_box(mats.dark, Vector3(cx, 1.62, cz + side * 0.035), Vector3(0.88, 0.62, 0.02))
-	_queue_box(mats.metal, Vector3(cx, 0.15, cz + side * 0.04), Vector3(1.1, 0.24, 0.015))
+	# abertura por porta (rad): chave = door_x arredondado + lado
+	var open_by_door := {
+		"-16_-1": 0.10,  # Quarto 101: quase fechada, corredor em fatia
+		"-16_1": 0.38,   # Sala de Energia
+		"-7_1": 0.52,    # Quarto 102: bem aberta
+		"-1_1": 0.30,    # Ala Infantil
+		"1_-1": 0.18,    # Quarto 103: entreaberta
+		"10_1": 0.44,    # Enfermaria
+		"10_-1": 0.24,   # Morgue
+	}
+	var key := "%d_%d" % [int(round(door_x)), side]
+	var open_a: float = open_by_door.get(key, 0.3)
+	var theta := -dir * side * open_a  # gira a folha pra dentro da sala
+	var rot := Basis(Vector3.UP, theta)
+	var hinge := Vector3(door_x + dir * 0.65, 0, z + side * 0.21)
+	var center: Vector3 = hinge + rot * Vector3(dir * 0.6, 0, 0)
+	var cx := center.x
+	var cz := center.z
+	_queue_box(mats.wood, Vector3(cx, 1.09, cz), Vector3(1.2, 2.18, 0.055), theta, true)
+	# painéis rebaixados + chapa de proteção embaixo (acompanham a folha)
+	for panel in [[0.58, 0.78], [1.62, 0.62]]:
+		var pp: Vector3 = center + rot * Vector3(0, 0, side * 0.035)
+		_queue_box(mats.dark, Vector3(pp.x, panel[0], pp.z),
+			Vector3(0.88, panel[1], 0.02), theta)
+	var kick: Vector3 = center + rot * Vector3(0, 0, side * 0.04)
+	_queue_box(mats.metal, Vector3(kick.x, 0.15, kick.z), Vector3(1.1, 0.24, 0.015), theta)
 	# vigia redonda com aro
-	var disc := Basis.from_euler(Vector3(PI / 2, 0, 0))
+	var disc := Basis(Vector3.UP, theta) * Basis.from_euler(Vector3(PI / 2, 0, 0))
+	var vp: Vector3 = center + rot * Vector3(0, 0, side * 0.04)
 	_queue_cyl(mats.metal, Transform3D(disc * Basis.from_scale(Vector3(0.185, 0.02, 0.185)),
-		Vector3(cx, 1.66, cz + side * 0.04)))
+		Vector3(vp.x, 1.66, vp.z)))
+	var vp2: Vector3 = center + rot * Vector3(0, 0, side * 0.045)
 	_queue_cyl(mats.dark, Transform3D(disc * Basis.from_scale(Vector3(0.155, 0.03, 0.155)),
-		Vector3(cx, 1.66, cz + side * 0.045)))
+		Vector3(vp2.x, 1.66, vp2.z)))
 	# maçaneta no lado oposto à dobradiça
-	var hx := cx - dir * 0.48
-	_queue_box(mats.metal, Vector3(hx, 1.02, cz + side * 0.08), Vector3(0.17, 0.035, 0.035))
-	_queue_box(mats.metal, Vector3(hx + dir * 0.06, 1.02, cz + side * 0.05), Vector3(0.04, 0.04, 0.07))
+	var hp: Vector3 = center + rot * Vector3(-dir * 0.48, 0, side * 0.08)
+	_queue_box(mats.metal, Vector3(hp.x, 1.02, hp.z), Vector3(0.17, 0.035, 0.035), theta)
+	var hp2: Vector3 = center + rot * Vector3(-dir * 0.42, 0, side * 0.05)
+	_queue_box(mats.metal, Vector3(hp2.x, 1.02, hp2.z), Vector3(0.04, 0.04, 0.07), theta)
 
 # ---------------------------------------------------------------- estrutura
 func _build_shell() -> void:
@@ -966,7 +990,7 @@ func _build_shell() -> void:
 		var rot_y := 0.0 if r.side < 0 else PI
 		_sign(r.name, Vector3(r.door_x, 2.45, r.side * 1.84), rot_y)
 	_sign("ELEVADOR", Vector3(19.84, 2.92, 0), -PI / 2)
-	_sign("SAÍDA", Vector3(-19.84, 2.72, 0), PI / 2, Color(0.35, 1.0, 0.5), 1.15)
+	_sign("SAÍDA", Vector3(-19.84, 2.72, 0), PI / 2, Color(0.72, 0.82, 0.68), 1.15)
 	_queue_box(mats.exit_green, Vector3(-19.82, 2.47, 0), Vector3(0.04, 0.07, 0.9))
 	_build_wall_decor()
 
@@ -1065,10 +1089,22 @@ func _sign(text: String, pos: Vector3, rot_y: float, color := Color(0.88, 0.90, 
 	label.rotation.y = rot_y
 	add_child(label)
 
-func _poster(mat_name: String, pos: Vector3, rot_y: float) -> void:
+func _poster(mat_name: String, pos: Vector3, rot_y: float, tilt := 0.0) -> void:
+	# v0.8.2: cartaz torto na parede (inclinação no plano da parede) —
+	# galeria alinhada é cara de cenário gerado
 	var facing := Basis(Vector3.UP, rot_y) * Vector3(0, 0, 1)
-	_queue_box(mats.dark, pos - facing * 0.008, Vector3(0.67, 0.98, 0.012), rot_y)
-	_queue_box(mats[mat_name], pos, Vector3(0.62, 0.93, 0.02), rot_y)
+	if absf(tilt) < 0.001:
+		_queue_box(mats.dark, pos - facing * 0.008, Vector3(0.67, 0.98, 0.012), rot_y)
+		_queue_box(mats[mat_name], pos, Vector3(0.62, 0.93, 0.02), rot_y)
+		return
+	if _unit_box == null:
+		_unit_box = BoxMesh.new()
+		_unit_box.size = Vector3.ONE
+	var basis := Basis(Vector3.UP, rot_y) * Basis(Vector3(0, 0, 1), tilt)
+	_queue_mm("box_" + str(mats.dark.get_instance_id()), _unit_box, mats.dark, Transform3D(
+		basis * Basis.from_scale(Vector3(0.67, 0.98, 0.012)), pos - facing * 0.008))
+	_queue_mm("box_" + str(mats[mat_name].get_instance_id()), _unit_box, mats[mat_name], Transform3D(
+		basis * Basis.from_scale(Vector3(0.62, 0.93, 0.02)), pos))
 
 func _extinguisher(pos: Vector3, rot_y: float) -> void:
 	var facing := Basis(Vector3.UP, rot_y) * Vector3(0, 0, 1)
@@ -1080,21 +1116,21 @@ func _extinguisher(pos: Vector3, rot_y: float) -> void:
 	_queue_box(mats.paper, pos + Vector3(0, 0.34, 0) + facing * 0.092, Vector3(0.11, 0.2, 0.012), rot_y)
 
 func _build_wall_decor() -> void:
-	# cartazes no corredor
-	_poster("poster_cross", Vector3(-12.5, 1.78, 1.86), PI)
-	_poster("poster_eye", Vector3(-3.9, 1.78, 1.86), PI)  # -1.0 virou a porta da Ala Infantil
+	# cartazes no corredor (v0.8.2: alturas e inclinações variadas, um
+	# removido — parede de hospital não é galeria alinhada nem espelhada)
+	_poster("poster_cross", Vector3(-12.5, 1.84, 1.86), PI, 0.03)
+	_poster("poster_eye", Vector3(-3.9, 1.66, 1.86), PI, -0.07)
 	_poster("poster_warn", Vector3(6.0, 1.78, 1.86), PI)
-	_poster("poster_cross", Vector3(13.5, 1.78, 1.86), PI)
-	_poster("poster_eye", Vector3(-9.5, 1.78, -1.86), 0.0)
-	_poster("poster_cross", Vector3(4.5, 1.78, -1.86), 0.0)
-	_poster("poster_warn", Vector3(16.5, 1.78, -1.86), 0.0)
+	_poster("poster_eye", Vector3(-9.5, 1.70, -1.86), 0.0, 0.05)
+	_poster("poster_cross", Vector3(4.5, 1.88, -1.86), 0.0)
+	_poster("poster_warn", Vector3(16.5, 1.62, -1.86), 0.0, -0.04)
 	# cartazes nas salas
-	_poster("poster_eye", Vector3(-18.6, 1.85, -7.86), 0.0)
-	_poster("poster_eye", Vector3(-6.5, 1.85, 7.86), PI)
-	_poster("poster_cross", Vector3(0.5, 1.85, -7.86), 0.0)
+	_poster("poster_eye", Vector3(-18.6, 1.78, -7.86), 0.0, -0.05)
+	_poster("poster_eye", Vector3(-6.5, 1.92, 7.86), PI)
+	_poster("poster_cross", Vector3(0.5, 1.74, -7.86), 0.0, 0.06)
 	_poster("poster_cross", Vector3(12.4, 1.85, 7.86), PI)
-	_poster("poster_warn", Vector3(-16.0, 1.85, 7.86), PI)
-	_poster("poster_warn", Vector3(13.86, 1.85, -3.4), -PI / 2)
+	_poster("poster_warn", Vector3(-16.0, 1.80, 7.86), PI, -0.03)
+	_poster("poster_warn", Vector3(13.86, 1.76, -3.4), -PI / 2, 0.04)
 	# relógio parado na parede norte do corredor
 	var disc := Basis.from_euler(Vector3(PI / 2, 0, 0))
 	_queue_cyl(mats.dark, Transform3D(disc * Basis.from_scale(Vector3(0.28, 0.07, 0.28)),
@@ -1220,7 +1256,7 @@ func _locker(pos: Vector3, rot_y: float) -> void:
 		Vector3(0.05, 0.22, 0.04), rot_y)
 	_collide(pos + Vector3(0, 1.0, 0), Vector3(0.85, 2.0, 0.5), rot_y)
 	interactables.append({"id": "locker_%d" % interactables.size(), "kind": "locker",
-		"node": g, "pos": pos + Vector3(0, 1.0, 0), "label": "Esconder no armário", "taken": false,
+		"node": g, "pos": pos + Vector3(0, 1.0, 0), "label": "Esconder-se", "taken": false,
 		"rot_y": rot_y, "base": pos})
 
 func _table(pos: Vector3, rot_y: float, mat: Material, sheet_top := false) -> void:
@@ -1271,27 +1307,27 @@ func _curtain(x0: float, x1: float, z: float) -> void:
 
 func _build_rooms() -> void:
 	# Quarto 101 (início)
-	_bed(Vector3(-18.6, 0, -6.6), 0.0)
+	_bed(Vector3(-18.6, 0, -6.6), 0.07)
 	_bed(Vector3(-14.2, 0, -6.6), 0.12, true)
 	_table(Vector3(-16, 0, -7.4), 0, mats.wood)
-	_cabinet(Vector3(-16.4, 0, -7.55), 0.0)
+	_cabinet(Vector3(-13.1, 0, -7.55), 0.0)
 	_locker(Vector3(-19.62, 0, -3.2), PI / 2)
 	# Quarto 102
 	_bed(Vector3(-8.8, 0, 6.6), PI)
 	_bed(Vector3(-4.6, 0, 6.6), PI - 0.2)
-	_bed(Vector3(-6.6, 0, 3.4), PI / 2)
+	_bed(Vector3(-4.15, 0, 3.55), PI / 2 + 0.17)
 	_cabinet(Vector3(-6.7, 0, 7.55), PI)
 	_iv_stand(Vector3(-7.7, 0, 5.55))
 	# Quarto 103
-	_bed(Vector3(-1.8, 0, -6.6), 0.0, true)
 	_bed(Vector3(2.6, 0, -6.8), -0.15)
+	_bed(Vector3(-1.9, 0, -3.35), 0.22, true)
 	_locker(Vector3(3.4, 0, -2.4), PI)
 	_table(Vector3(0.5, 0, -7.4), 0, mats.wood)
 	_cabinet(Vector3(-0.7, 0, -7.55), 0.0)
 	_iv_stand(Vector3(3.55, 0, -5.55))
 	# Enfermaria
 	_bed(Vector3(7.6, 0, 6.6), PI)
-	_bed(Vector3(12.4, 0, 6.6), PI, true)
+	_bed(Vector3(12.4, 0, 6.55), PI - 0.14, true)
 	_table(Vector3(10, 0, 7.3), 0, mats.metal)
 	_table(Vector3(7.2, 0, 3.2), PI / 2, mats.metal)
 	_curtain(8.55, 10.85, 5.15)
@@ -1324,11 +1360,17 @@ func _build_rooms() -> void:
 	var open_box := BoxShape3D.new()
 	open_box.size = Vector3(1.05, 0.68, 0.6)
 	open_shape.shape = open_box
-	open_shape.position = Vector3(9.3, 1.2, -6.85)
+	# v0.8.2: gaveta aberta fora do centro (coluna 4, fileira de baixo)
+	# + segunda entreaberta na coluna 1 — banco regular demais é vitrine
+	open_shape.position = Vector3(11.6, 0.45, -6.85)
 	bank.add_child(open_shape)
 	for k in 6:
 		for row in 3:
-			var open_amt := 0.55 if (k == 2 and row == 1) else 0.0
+			var open_amt := 0.0
+			if k == 4 and row == 0:
+				open_amt = 0.55
+			elif k == 0 and row == 2:
+				open_amt = 0.16
 			var cx := 7.0 + k * 1.15
 			var cy := 0.45 + row * 0.75
 			_queue_box(mats.metal, Vector3(cx, cy, -7.55 + open_amt),
@@ -1342,17 +1384,17 @@ func _build_rooms() -> void:
 	_queue_box(mats.trim, Vector3(13.44, 1.25, -7.55), Vector3(0.18, 2.5, 0.95))
 	_queue_box(mats.trim, Vector3(9.9, 2.44, -7.55), Vector3(7.3, 0.16, 1.0))
 	_queue_box(mats.trim, Vector3(9.9, 0.07, -7.5), Vector3(7.3, 0.14, 0.95))
-	_queue_box(mats.sheet, Vector3(9.3, 1.47, -6.95), Vector3(0.92, 0.17, 0.66))
-	# ralo no piso do morgue
-	_queue_box(mats.dark, Vector3(10.6, 0.012, -3.6), Vector3(0.52, 0.024, 0.52))
+	_queue_box(mats.sheet, Vector3(11.6, 0.72, -6.95), Vector3(0.92, 0.17, 0.66))
+	# ralo no piso do morgue, fora do eixo das mesas
+	_queue_box(mats.dark, Vector3(11.35, 0.012, -3.35), Vector3(0.52, 0.024, 0.52))
 	for k in 5:
-		_queue_box(mats.metal, Vector3(10.6, 0.028, -3.78 + k * 0.09), Vector3(0.44, 0.012, 0.035))
+		_queue_box(mats.metal, Vector3(11.35, 0.028, -3.53 + k * 0.09), Vector3(0.44, 0.012, 0.035))
 	if _try_prop_glb("mesa_cirurgia", Vector3(9.0, 0, -4.6), 0.0):
 		_prop_collision(Vector3(9.0, 0, -4.6), 0.0, Vector3(2.0, 0.95, 0.85), "mesa_cirurgia")
 	else:
 		_table(Vector3(9.0, 0, -4.6), 0, mats.metal)
 		_queue_box(mats.sheet, Vector3(9.0, 0.92, -4.6), Vector3(1.7, 0.16, 0.6))
-	_table(Vector3(12.2, 0, -4.6), 0.1, mats.metal, true)
+	_table(Vector3(12.25, 0, -4.55), 0.24, mats.metal, true)
 	# Sala de energia: painel de fusíveis + geradores
 	var panel := box(self, Vector3(-19.7, 1.5, 5), Vector3(0.35, 1.7, 1.6), mats.rust)
 	panel.name = "FusePanel"
@@ -1364,16 +1406,17 @@ func _build_rooms() -> void:
 		var slot := box(self, Vector3(-19.5, 1.85 - k * 0.38, 5), Vector3(0.08, 0.24, 0.5), mats.dark, false, false)
 		slot.name = "FuseSlot%d" % k
 	interactables.append({"id": "panel", "kind": "panel", "node": panel,
-		"pos": Vector3(-19.3, 1.4, 5), "label": "Painel de fusíveis", "taken": false})
+		"pos": Vector3(-19.3, 1.4, 5), "label": "Painel", "taken": false})
 	for k in 2:
 		var gx := -15.5 + k * 2.6
-		_queue_box(mats.metal, Vector3(gx, 0.65, 7.0), Vector3(2.2, 1.3, 1.4), 0.0, true)
+		var gz := 7.0 - (0.3 if k == 1 else 0.0)
+		_queue_box(mats.metal, Vector3(gx, 0.65, gz), Vector3(2.2, 1.3, 1.4), 0.05 if k == 1 else 0.0, true)
 		_queue_cyl(mats.rust, Transform3D(Basis.from_scale(Vector3(0.28, 0.5, 0.28)),
-			Vector3(gx, 1.55, 7.0)))
+			Vector3(gx, 1.55, gz)))
 		for v in 5:  # venezianas na frente
-			_queue_box(mats.dark, Vector3(gx, 0.38 + v * 0.16, 6.28), Vector3(1.7, 0.07, 0.04))
-		_queue_box(mats.hazard, Vector3(gx, 0.13, 6.28), Vector3(2.24, 0.18, 0.04))
-		_collide(Vector3(gx, 0.65, 7.0), Vector3(2.2, 1.3, 1.4))
+			_queue_box(mats.dark, Vector3(gx, 0.38 + v * 0.16, gz - 0.72), Vector3(1.7, 0.07, 0.04))
+		_queue_box(mats.hazard, Vector3(gx, 0.13, gz - 0.72), Vector3(2.24, 0.18, 0.04))
+		_collide(Vector3(gx, 0.65, gz), Vector3(2.2, 1.3, 1.4))
 	# cabos grossos dos geradores até o painel
 	_queue_cyl_between(mats.dark, Vector3(-15.5, 1.75, 7.2), Vector3(-19.55, 2.3, 5.4), 0.045)
 	_queue_cyl_between(mats.dark, Vector3(-12.9, 1.75, 7.2), Vector3(-19.55, 2.15, 4.7), 0.045)
@@ -1382,11 +1425,13 @@ func _build_rooms() -> void:
 	_locker(Vector3(3, 0, 1.63), PI)
 	_locker(Vector3(15, 0, -1.63), 0.0)
 	_locker(Vector3(-13.5, 0, -1.63), 0.0)
-	_wheelchair(Vector3(-5.5, 0, 1.25), 0.5)
-	_wheelchair(Vector3(17.5, 0, 1.2), -0.9)
-	# macas no corredor
-	_table(Vector3(-2, 0, -1.3), 0.05, mats.metal, true)
-	_table(Vector3(12.5, 0, 1.3), -0.04, mats.metal, true)
+	# v0.8.2: pares desfeitos — cadeira leste de frente pra parede,
+	# oeste torta perto do 102; maca leste invade a passagem e cria
+	# gargalo/ponto cego curto antes do elevador (rota continua livre)
+	_wheelchair(Vector3(-5.2, 0, 1.05), 0.95)
+	_wheelchair(Vector3(17.6, 0, 1.35), PI + 0.25)
+	_table(Vector3(-2.2, 0, -1.42), -0.03, mats.metal, true)
+	_table(Vector3(12.5, 0, 1.08), 0.19, mats.metal, true)
 	_build_scatter()
 	# janelas gradeadas nas salas (noite azulada lá fora)
 	for wx in [-16.0, -6.5, 10.0]:
@@ -1418,9 +1463,10 @@ func _build_ala_infantil() -> void:
 			_queue_cyl(mats.metal, Transform3D(Basis.from_scale(Vector3(0.014, 0.5, 0.014)),
 				Vector3(bx - 0.65 + i * 0.26, 0.62, 6.52)))
 		_collide(Vector3(bx, 0.45, 6.9), Vector3(1.55, 0.9, 0.85), tilt)
-	# tapete gasto no meio + blocos de brinquedo espalhados
-	_queue_box(mats.red_paint, Vector3(1.4, 0.015, 4.9), Vector3(3.4, 0.03, 2.2))
-	var block_mats: Array = [mats.red_paint, mats.battery, mats.key_glow, mats.wood]
+	# tapete gasto no meio + blocos de brinquedo espalhados (v0.8.2:
+	# cores apagadas de brinquedo velho, sem saturação de loja)
+	_queue_box(mats.wood, Vector3(1.4, 0.015, 4.9), Vector3(3.4, 0.03, 2.2))
+	var block_mats: Array = [mats.wood, mats.paper, mats.trim, mats.rust]
 	for i in 14:
 		var bs := rng.randf_range(0.14, 0.24)
 		_queue_box(block_mats[i % 4],
@@ -1461,12 +1507,15 @@ func _build_ala_infantil() -> void:
 			Vector3(0.42, 0.05, 0.42), chair[2])
 		_queue_box(mats.wood, Vector3(chair[0], 0.42, chair[1]),
 			Vector3(0.42, 0.55, 0.05), chair[2])
-	# desenhos de criança na parede (papel, sem texto: história é cutscene)
+	# desenhos de criança na parede (papel, sem texto: história é
+	# cutscene), alturas irregulares e um caído no chão perto da porta
+	var draw_y := [1.52, 1.38, 1.71, 1.44, 1.63, 1.35]
 	for i in 6:
-		_queue_box(mats.paper, Vector3(-2.2 + i * 1.45, 1.45 + (i % 2) * 0.35, 7.86),
+		_queue_box(mats.paper, Vector3(-2.2 + i * 1.45, draw_y[i], 7.86),
 			Vector3(0.55, 0.42, 0.02), 0.0)
-		_queue_box(block_mats[i % 4], Vector3(-2.2 + i * 1.45, 1.45 + (i % 2) * 0.35, 7.845),
+		_queue_box(block_mats[i % 4], Vector3(-2.2 + i * 1.45, draw_y[i], 7.845),
 			Vector3(0.16, 0.24, 0.012), 0.0)
+	_queue_box(mats.paper, Vector3(-0.35, 0.015, 3.05), Vector3(0.55, 0.02, 0.42), 0.5)
 	# armário pra se esconder dentro da ala + criado-mudo com a pilha
 	_locker(Vector3(5.55, 0, 2.45), PI)
 	_cabinet(Vector3(-2.2, 0, 3.0), 0.0)
@@ -1479,11 +1528,20 @@ func _build_scatter() -> void:
 	# papéis e manchas: discos de borda irregular em MultiMesh
 	var paper_meshes := [_disc_mesh(11, 0.35), _disc_mesh(12, 0.45), _disc_mesh(13, 0.3)]
 	var blood_meshes := [_disc_mesh(21, 0.38), _disc_mesh(22, 0.45), _disc_mesh(23, 0.34)]
-	for i in 36:
-		var px := rng.randf_range(-19, 19)
-		var pz := rng.randf_range(-1.6, 1.6)
+	# v0.8.2: papel com causa — montes perto de portas e encostados na
+	# parede, quase nada no centro da passagem (sorteio uniforme no
+	# corredor inteiro era decoração sem motivo)
+	var paper_clusters := [
+		Vector2(-16.0, -1.45), Vector2(-15.2, 1.5), Vector2(-6.5, 1.45),
+		Vector2(0.5, -1.5), Vector2(10.0, 1.45), Vector2(10.8, -1.45),
+		Vector2(-18.8, 0.9), Vector2(13.2, 0.75),
+	]
+	for i in 32:
+		var c: Vector2 = paper_clusters[i % paper_clusters.size()]
+		var px := c.x + rng.randf_range(-0.85, 0.85)
+		var pz := clampf(c.y + rng.randf_range(-0.3, 0.3), -1.65, 1.65)
 		var basis := Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(
-			Vector3(rng.randf_range(0.14, 0.2), 1.0, rng.randf_range(0.18, 0.26)))
+			Vector3(rng.randf_range(0.13, 0.19), 1.0, rng.randf_range(0.17, 0.25)))
 		_queue_mm("paper%d" % (i % 3), paper_meshes[i % 3], mats.paper,
 			Transform3D(basis, Vector3(px, 0.012 + (i % 5) * 0.0007, pz)))
 	# papéis também dentro das salas
@@ -1497,12 +1555,13 @@ func _build_scatter() -> void:
 				rng.randf_range(rect.position.x + 0.7, rect.end.x - 0.7),
 				0.012 + (i % 5) * 0.0007,
 				rng.randf_range(rect.position.y + 0.7, rect.end.y - 0.7))))
-	for i in 12:
-		var basis := Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(
-			Vector3(rng.randf_range(0.3, 0.75), 1.0, rng.randf_range(0.22, 0.5)))
+	# manchas no chão: menos, menores e alongadas no sentido do arrasto
+	for i in 8:
+		var basis := Basis(Vector3.UP, rng.randf_range(-0.4, 0.4)) * Basis.from_scale(
+			Vector3(rng.randf_range(0.3, 0.55), 1.0, rng.randf_range(0.12, 0.22)))
 		_queue_mm("blood%d" % (i % 3), blood_meshes[i % 3], mats.blood,
 			Transform3D(basis, Vector3(rng.randf_range(-18, 18), 0.01 + (i % 4) * 0.0007,
-				rng.randf_range(-1.5, 1.5))))
+				rng.randf_range(-1.4, 1.4))))
 	# rastro de sangue do morgue em direção ao elevador
 	for i in 9:
 		var t := i / 8.0
@@ -1512,19 +1571,20 @@ func _build_scatter() -> void:
 		_queue_mm("blood%d" % (i % 3), blood_meshes[i % 3], mats.blood,
 			Transform3D(basis, Vector3(10.4 + t * 8.2, 0.014 + i * 0.0006,
 				-1.1 + sin(t * 9.0) * 0.35)))
-	# respingos nas paredes
+	# respingos nas paredes: alongados na vertical (escorrido), nunca
+	# círculo perfeito — mancha redonda é carimbo de cenário gerado
 	var splats := [
-		[Vector3(-3.0, 1.5, -1.855), Vector3(PI / 2, 0, 0), 0.55],
-		[Vector3(8.0, 1.4, 1.855), Vector3(-PI / 2, 0, 0), 0.45],
-		[Vector3(13.855, 1.55, -4.1), Vector3(0, 0, PI / 2), 0.6],
-		[Vector3(-2.855, 1.45, -5.2), Vector3(0, 0, -PI / 2), 0.4],
-		[Vector3(-17.5, 1.35, -7.855), Vector3(PI / 2, 0, 0), 0.5],
-		[Vector3(7.2, 1.5, 7.855), Vector3(-PI / 2, 0, 0), 0.42],
+		[Vector3(-3.0, 1.35, -1.855), Vector3(PI / 2, 0, 0), 0.30],
+		[Vector3(8.0, 1.3, 1.855), Vector3(-PI / 2, 0, 0), 0.26],
+		[Vector3(13.855, 1.4, -4.1), Vector3(0, 0, PI / 2), 0.34],
+		[Vector3(-2.855, 1.3, -5.2), Vector3(0, 0, -PI / 2), 0.24],
+		[Vector3(-17.5, 1.25, -7.855), Vector3(PI / 2, 0, 0), 0.28],
+		[Vector3(7.2, 1.35, 7.855), Vector3(-PI / 2, 0, 0), 0.25],
 	]
 	for i in splats.size():
 		var sp: Array = splats[i]
 		var basis := Basis.from_euler(sp[1]) * Basis.from_scale(
-			Vector3(sp[2], 1.0, sp[2] * 0.8))
+			Vector3(sp[2], 1.0, sp[2] * 2.1))
 		_queue_mm("blood%d" % (i % 3), blood_meshes[i % 3], mats.blood,
 			Transform3D(basis, sp[0]))
 	# cartazes caídos no chão do corredor
@@ -1612,10 +1672,12 @@ func _ceiling_light(pos: Vector3, flicker: bool, energy: float, color: Color, ra
 		flicker_lights.append(entry)
 
 func _build_lights() -> void:
-	# corredor: branco esverdeado doente
+	# corredor: branco esverdeado doente, intensidade variada por trecho
+	# (v0.8.2) — centro é o respiro, trechos que piscam são ponto cego
+	var corridor_energy := {-16.0: 0.95, -8.0: 1.05, 0.0: 0.92, 8.0: 1.05, 16.0: 0.95}
 	for x in [-16.0, -8.0, 0.0, 8.0, 16.0]:
 		_ceiling_light(Vector3(x, WALL_H - 0.15, 0), x == -8.0 or x == 8.0,
-			1.05, Color(0.78, 0.92, 0.82), 10.0)
+			corridor_energy[x], Color(0.78, 0.92, 0.82), 10.0)
 	# salas com identidade: morgue frio, energia sódio, resto morno
 	var room_light := {
 		"morgue": [0.85, Color(0.70, 0.84, 0.96)],
@@ -1644,8 +1706,31 @@ func _build_lights() -> void:
 		_queue_box(mats.dark, Vector3(x, 3.02, 0), Vector3(0.26, 0.1, 0.26))
 		_queue_box(mats.red_light, Vector3(x, 2.94, 0), Vector3(0.18, 0.09, 0.18))
 
+var _revisit_done := false
 func set_power(on: bool) -> void:
 	power_on = on
+	# v0.8.2, alteração sutil no trecho revisitado: ao religar a
+	# energia, a luz do centro do corredor (a do relógio) volta fraca
+	# e piscando — o respiro do meio some na volta pra Enfermaria.
+	# Mesmo gatilho, mesma luz, nenhum sistema novo.
+	if on and not _revisit_done:
+		_revisit_done = true
+		for e in ceiling_lights:
+			var lp: Vector3 = e.light.position
+			if absf(lp.x) < 0.1 and absf(lp.z) < 0.1:
+				e.energy *= 0.35
+				if not e.flicker:
+					e.flicker = true
+					flicker_lights.append(e)
+	elif not on and _revisit_done:
+		# jogo novo: centro do corredor volta a ser respiro
+		_revisit_done = false
+		for e in ceiling_lights:
+			var lp: Vector3 = e.light.position
+			if absf(lp.x) < 0.1 and absf(lp.z) < 0.1:
+				e.energy /= 0.35
+				e.flicker = false
+				flicker_lights.erase(e)
 	for e in ceiling_lights:
 		e.light.light_energy = e.energy * 0.78 if on else 0.0
 		e.light.visible = on
@@ -1681,15 +1766,15 @@ func _build_items() -> void:
 		cyl(g, Vector3.ZERO, 0.055, 0.34, mats.fuse_glow, Vector3(0, 0, PI / 2))
 		cyl(g, Vector3(-0.19, 0, 0), 0.07, 0.06, mats.metal, Vector3(0, 0, PI / 2))
 		cyl(g, Vector3(0.19, 0, 0), 0.07, 0.06, mats.metal, Vector3(0, 0, PI / 2))
-	_item("fuse1", "fuse", Vector3(9.0, 1.15, -4.6), "Pegar fusível (Morgue)", fuse_build)
-	_item("fuse2", "fuse", Vector3(0.5, 1.0, -7.4), "Pegar fusível (Quarto 103)", fuse_build)
-	_item("fuse3", "fuse", Vector3(-6.6, 0.95, 3.4), "Pegar fusível (Quarto 102)", fuse_build)
+	_item("fuse1", "fuse", Vector3(9.0, 1.15, -4.6), "Pegar fusível", fuse_build)
+	_item("fuse2", "fuse", Vector3(0.5, 1.0, -7.4), "Pegar fusível", fuse_build)
+	_item("fuse3", "fuse", Vector3(-4.15, 0.95, 3.55), "Pegar fusível", fuse_build)
 	var key_build := func(g: Node3D) -> void:
 		cyl(g, Vector3(-0.14, 0, 0), 0.09, 0.03, mats.key_glow, Vector3(PI / 2, 0, 0))
 		box(g, Vector3(0.05, 0, 0), Vector3(0.3, 0.045, 0.03), mats.key_glow, false, false)
 		box(g, Vector3(0.16, -0.06, 0), Vector3(0.05, 0.1, 0.03), mats.key_glow, false, false)
 		box(g, Vector3(0.08, -0.05, 0), Vector3(0.05, 0.08, 0.03), mats.key_glow, false, false)
-	_item("key", "key", Vector3(10, 1.05, 7.3), "Pegar chave do elevador", key_build)
+	_item("key", "key", Vector3(10, 1.05, 7.3), "Pegar chave", key_build)
 	var bat_build := func(g: Node3D) -> void:
 		cyl(g, Vector3.ZERO, 0.05, 0.22, mats.battery)
 		cyl(g, Vector3(0, 0.13, 0), 0.025, 0.04, mats.metal)
@@ -1707,19 +1792,19 @@ func _build_items() -> void:
 		cyl(g, Vector3(0.22, 0, 0), 0.035, 0.1, mats.key_glow, Vector3(0, 0, PI / 2))
 		cyl(g, Vector3(0, 0.2, 0), 0.05, 0.12, mats.key_glow)
 	_item("relic_musicbox", "relic", Vector3(4.9, 0.85, 3.1),
-		"Pegar a caixinha de música", relic_build)
+		"Pegar caixinha", relic_build)
 	_item("bat7", "battery", Vector3(-2.2, 0.82, 3.0), "Pegar pilha", bat_build)
 	# botão do elevador
 	interactables.append({"id": "elevator", "kind": "elevator", "node": null,
-		"pos": Vector3(19.6, 1.3, 1.6), "label": "Chamar o elevador", "taken": false})
+		"pos": Vector3(19.6, 1.3, 1.6), "label": "Chamar elevador", "taken": false})
 	_queue_box(mats.metal, Vector3(19.85, 1.3, 1.6), Vector3(0.1, 0.35, 0.22))
 	_queue_box(mats.red_light, Vector3(19.78, 1.3, 1.6), Vector3(0.05, 0.1, 0.1))
 
 func animate_items(t: float) -> void:
 	for it in interactables:
 		if it.kind in ["fuse", "key", "battery", "relic"] and not it.taken and it.node:
-			it.node.position.y = it.base_y + sin(t * 2.2 + it.phase) * 0.05
-			it.node.rotation.y = t * 1.4 + it.phase
+			it.node.position.y = it.base_y + sin(t * 1.1 + it.phase) * 0.015
+			it.node.rotation.y = it.phase + sin(t * 0.35 + it.phase) * 0.25
 
 func respawn_batteries() -> int:
 	# pilhas voltam com o tempo: lanterna nunca fica sem recurso pra sempre

@@ -55,6 +55,9 @@ var bar_bottom: ColorRect
 var quality := 0  # 0 auto 1 alto 2 médio 3 baixo
 var hud_scale := 1.0
 var prompt_ttl := 0.0
+var objective_ttl := 0.0  # objetivo desbota após alguns segundos
+var items_ttl := 0.0  # itens só aparecem ao mudar
+var game_visible := true
 var volume_pct := 100.0
 var menu_quality_btn: Button
 var pause_quality_btn: Button
@@ -95,37 +98,38 @@ func _label(text: String, size: int, color := Color(0.92, 0.92, 0.88)) -> Label:
 	return l
 
 func _button(text: String, size := 30) -> Button:
-	# v0.7.1 (feedback do Felipe: "botões tão feios"): visual profissional
-	# de terror — fundo escuro translúcido, borda fina osso, cantos
-	# arredondados, sombra suave e brilho vermelho sangue ao tocar/ativar.
+	# v0.8.2 (auditoria de UI): placa esmaltada de hospital — fundo
+	# verde-azulejo escuro opaco, borda fina cor de osso, canto quase
+	# reto. Sem vidro, sem brilho, sem arredondado de template mobile.
+	# Vermelho sangue só no toque (cor de alerta da paleta).
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", size)
 	b.custom_minimum_size = Vector2(340, 64)
 	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0.04, 0.045, 0.055, 0.82)
-	normal.border_color = Color(0.85, 0.82, 0.72, 0.45)
+	normal.bg_color = Color(0.055, 0.09, 0.08, 0.94)
+	normal.border_color = Color(0.91, 0.89, 0.82, 0.38)
 	normal.set_border_width_all(2)
-	normal.set_corner_radius_all(16)
+	normal.set_corner_radius_all(6)
 	normal.shadow_color = Color(0, 0, 0, 0.55)
-	normal.shadow_size = 6
-	normal.shadow_offset = Vector2(0, 3)
+	normal.shadow_size = 4
+	normal.shadow_offset = Vector2(0, 2)
 	normal.content_margin_top = 10
 	normal.content_margin_bottom = 10
 	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = Color(0.13, 0.05, 0.05, 0.92)
-	hover.border_color = Color(0.92, 0.35, 0.28, 0.85)
+	hover.bg_color = Color(0.09, 0.13, 0.11, 0.96)
+	hover.border_color = Color(0.91, 0.89, 0.82, 0.65)
 	var pressed := normal.duplicate() as StyleBoxFlat
-	pressed.bg_color = Color(0.42, 0.07, 0.06, 0.94)
-	pressed.border_color = Color(1.0, 0.55, 0.42, 0.95)
+	pressed.bg_color = Color(0.35, 0.07, 0.06, 0.96)
+	pressed.border_color = Color(0.91, 0.89, 0.82, 0.8)
 	b.add_theme_stylebox_override("normal", normal)
 	b.add_theme_stylebox_override("hover", hover)
 	b.add_theme_stylebox_override("pressed", pressed)
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	b.add_theme_color_override("font_color", Color(0.94, 0.92, 0.86))
-	b.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.90))
-	b.add_theme_color_override("font_pressed_color", Color(1.0, 0.98, 0.94))
+	b.add_theme_color_override("font_color", Color(0.91, 0.89, 0.82))
+	b.add_theme_color_override("font_hover_color", Color(0.95, 0.93, 0.87))
+	b.add_theme_color_override("font_pressed_color", Color(0.95, 0.93, 0.87))
 	b.pressed.connect(func() -> void: ui_click.emit())
 	return b
 
@@ -194,25 +198,28 @@ func set_danger(v: float) -> void:
 	sm.set_shader_parameter("time_v", Time.get_ticks_msec() / 1000.0)
 
 func _build_game_hud() -> void:
-	objective_label = _label("", 24, Color(1.0, 0.92, 0.72, 0.92))
+	# v0.8.2: HUD contextual — objetivo pequeno cor de osso que desbota,
+	# itens só ao mudar, seta discreta. Nada permanente competindo com
+	# o cenário (ver AUDITORIA-LEVEL-UI.md).
+	objective_label = _label("", 21, Color(0.91, 0.89, 0.82, 0.92))
 	objective_label.position = Vector2(24, 16)
 	add_child(objective_label)
-	arrow_label = _label("➤", 21, Color(1.0, 0.82, 0.4, 0.6))
-	arrow_label.position = Vector2(24, 50)
-	arrow_label.pivot_offset = Vector2(11, 14)
+	arrow_label = _label("➤", 16, Color(0.91, 0.89, 0.82, 0.5))
+	arrow_label.position = Vector2(24, 46)
+	arrow_label.pivot_offset = Vector2(9, 11)
 	add_child(arrow_label)
-	items_label = _label("", 22, Color(0.92, 0.92, 0.88, 0.82))
-	items_label.position = Vector2(24, 82)
+	items_label = _label("", 20, Color(0.91, 0.89, 0.82, 0.85))
+	items_label.position = Vector2(24, 74)
 	add_child(items_label)
 	fps_label = _label("", 20, Color(0.6, 1.0, 0.6))
 	fps_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	fps_label.position = Vector2(-130, 14)
 	add_child(fps_label)
-	crosshair = _label("·", 44, Color(1, 1, 1, 0.75))
+	crosshair = _label("·", 30, Color(0.91, 0.89, 0.82, 0.45))
 	crosshair.set_anchors_preset(Control.PRESET_CENTER)
-	crosshair.position = Vector2(-8, -30)
+	crosshair.position = Vector2(-6, -22)
 	add_child(crosshair)
-	prompt_label = _label("", 30, Color(1.0, 0.95, 0.8))
+	prompt_label = _label("", 26, Color(0.91, 0.89, 0.82))
 	prompt_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	prompt_label.position = Vector2(-260, -190)
 	prompt_label.size = Vector2(520, 44)
@@ -257,15 +264,18 @@ func _build_game_hud() -> void:
 	act_card.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	act_card.modulate.a = 0.0
 	add_child(act_card)
-	# barras
-	battery_bar = _bar(Vector2(24, -64), Color(1.0, 0.8, 0.3))
-	stamina_bar = _bar(Vector2(24, -38), Color(0.45, 0.85, 0.5))
-	battery_label = _label("Lanterna", 20)
+	# barras finas e contextuais (v0.8.2): pilha só abaixo de 45%,
+	# fôlego só abaixo de 99% — visibilidade decidida no _process.
+	# Sem rótulo "Lanterna": a barra encostada no canto já se explica.
+	battery_bar = _bar(Vector2(24, -52), Color(0.85, 0.72, 0.42, 0.9))
+	stamina_bar = _bar(Vector2(24, -36), Color(0.91, 0.89, 0.82, 0.75))
+	battery_label = _label("", 20)
 	var bl := battery_label
 	bl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	bl.position = Vector2(24, -98)
+	bl.visible = false
 	add_child(bl)
-	skip_button = _button("Pular ▸▸", 26)
+	skip_button = _button("Pular", 24)
 	skip_button.custom_minimum_size = Vector2(180, 56)
 	skip_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	skip_button.position = Vector2(-210, -86)
@@ -280,15 +290,16 @@ func _bar(pos: Vector2, color: Color) -> ProgressBar:
 	bar.max_value = 100
 	bar.value = 100
 	bar.show_percentage = false
-	bar.custom_minimum_size = Vector2(220, 16)
+	bar.custom_minimum_size = Vector2(180, 8)
+	bar.size = Vector2(180, 8)
 	bar.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	bar.position = pos
 	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0, 0, 0, 0.55)
-	bg.set_corner_radius_all(5)
+	bg.bg_color = Color(0.04, 0.04, 0.035, 0.6)
+	bg.set_corner_radius_all(2)
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = color
-	fill.set_corner_radius_all(5)
+	fill.set_corner_radius_all(2)
 	bar.add_theme_stylebox_override("background", bg)
 	bar.add_theme_stylebox_override("fill", fill)
 	add_child(bar)
@@ -297,25 +308,26 @@ func _bar(pos: Vector2, color: Color) -> ProgressBar:
 func _touch_button(text: String, anchor: int, pos: Vector2, diam := BTN) -> Button:
 	# círculo translúcido escuro, borda fina clara, ícone em cima e
 	# rótulo embaixo; tocar/ativar acende em vermelho/âmbar bem visível
-	var b := _button(text, 30 if text.length() <= 2 else (17 if text.length() > 8 else 19))
+	var b := _button(text, 30 if text.length() <= 2 else (17 if text.length() > 6 else 21))
 	b.custom_minimum_size = Vector2(diam, diam)
 	b.size = Vector2(diam, diam)
 	b.set_anchors_preset(anchor)
 	b.position = pos
 	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0.03, 0.035, 0.045, 0.42)
-	normal.border_color = Color(0.88, 0.85, 0.75, 0.55)
+	normal.bg_color = Color(0.055, 0.09, 0.08, 0.34)
+	normal.border_color = Color(0.91, 0.89, 0.82, 0.42)
 	normal.set_border_width_all(2)
 	normal.set_corner_radius_all(int(diam / 2.0))
-	normal.shadow_color = Color(0, 0, 0, 0.45)
-	normal.shadow_size = 5
+	normal.shadow_color = Color(0, 0, 0, 0.4)
+	normal.shadow_size = 4
 	normal.shadow_offset = Vector2(0, 2)
 	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = Color(0.10, 0.05, 0.05, 0.55)
-	hover.border_color = Color(0.95, 0.45, 0.36, 0.8)
+	hover.bg_color = Color(0.09, 0.13, 0.11, 0.5)
+	hover.border_color = Color(0.91, 0.89, 0.82, 0.7)
 	var pressed := normal.duplicate() as StyleBoxFlat
-	pressed.bg_color = Color(0.55, 0.10, 0.08, 0.78)
-	pressed.border_color = Color(1.0, 0.72, 0.40, 0.98)
+	# estado ativo em osso, não vermelho: vermelho é só alerta/perigo
+	pressed.bg_color = Color(0.91, 0.89, 0.82, 0.30)
+	pressed.border_color = Color(0.91, 0.89, 0.82, 0.95)
 	pressed.set_border_width_all(3)
 	b.add_theme_stylebox_override("normal", normal)
 	b.add_theme_stylebox_override("hover", hover)
@@ -342,26 +354,20 @@ func _build_touch() -> void:
 	joy_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var base_draw := Panel.new()
 	var base_sb := StyleBoxFlat.new()
-	base_sb.bg_color = Color(0.03, 0.035, 0.045, 0.30)
-	base_sb.border_color = Color(0.88, 0.85, 0.75, 0.40)
+	base_sb.bg_color = Color(0.055, 0.09, 0.08, 0.18)
+	base_sb.border_color = Color(0.91, 0.89, 0.82, 0.26)
 	base_sb.set_border_width_all(2)
 	base_sb.set_corner_radius_all(95)
 	base_draw.add_theme_stylebox_override("panel", base_sb)
 	base_draw.size = Vector2(190, 190)
 	base_draw.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	joy_base.add_child(base_draw)
-	# cruzeta discreta no centro da base
-	for cross in [Vector2(93, 28), Vector2(28, 93)]:
-		var line := ColorRect.new()
-		line.color = Color(1, 1, 1, 0.10)
-		line.size = Vector2(4, 134) if cross.x > 50 else Vector2(134, 4)
-		line.position = cross
-		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		joy_base.add_child(line)
+	# v0.8.2: sem cruzeta — o joystick aparece sob o polegar, não
+	# precisa desenhar alvo na tela
 	joy_knob = Panel.new()
 	var knob_sb := StyleBoxFlat.new()
-	knob_sb.bg_color = Color(0.85, 0.82, 0.72, 0.34)
-	knob_sb.border_color = Color(0.95, 0.92, 0.84, 0.65)
+	knob_sb.bg_color = Color(0.91, 0.89, 0.82, 0.24)
+	knob_sb.border_color = Color(0.91, 0.89, 0.82, 0.5)
 	knob_sb.set_border_width_all(2)
 	knob_sb.set_corner_radius_all(42)
 	knob_sb.shadow_color = Color(0, 0, 0, 0.5)
@@ -373,11 +379,12 @@ func _build_touch() -> void:
 	joy_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	joy_base.add_child(joy_knob)
 	touch_layer.add_child(joy_base)
-	var btn_interact := _touch_button("✋\nMÃO", Control.PRESET_BOTTOM_RIGHT, Vector2(-152, -314), 112.0)
+	# v0.8.2: texto seco, sem ícone de emoji — placa, não aplicativo
+	var btn_interact := _touch_button("MÃO", Control.PRESET_BOTTOM_RIGHT, Vector2(-152, -314), 112.0)
 	btn_interact.pressed.connect(func() -> void: interact_pressed.emit())
-	btn_run = _touch_button("»\nCORRER", Control.PRESET_BOTTOM_RIGHT, Vector2(-286, -190))
-	btn_crouch = _touch_button("▼\nAGACHAR", Control.PRESET_BOTTOM_RIGHT, Vector2(-180, -178))
-	var btn_light := _touch_button("☀\nLUZ", Control.PRESET_TOP_RIGHT, Vector2(-118, 60), 86.0)
+	btn_run = _touch_button("CORRER", Control.PRESET_BOTTOM_RIGHT, Vector2(-286, -190))
+	btn_crouch = _touch_button("AGACHAR", Control.PRESET_BOTTOM_RIGHT, Vector2(-180, -178))
+	var btn_light := _touch_button("LUZ", Control.PRESET_TOP_RIGHT, Vector2(-118, 60), 86.0)
 	btn_light.pressed.connect(func() -> void: flashlight_pressed.emit())
 	var btn_pause := _touch_button("❚❚", Control.PRESET_TOP_RIGHT, Vector2(-118, 158), 86.0)
 	btn_pause.pressed.connect(func() -> void: set_pause(true))
@@ -453,33 +460,33 @@ func _build_menu() -> void:
 	title.add_theme_constant_override("shadow_offset_x", 4)
 	title.add_theme_constant_override("shadow_offset_y", 5)
 	box.add_child(title)
-	var sub := _label("— Não Olhe Para Trás —", 36, Color(0.92, 0.38, 0.32))
+	var sub := _label("Não Olhe Para Trás", 28, Color(0.91, 0.89, 0.82, 0.75))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(sub)
 	var rule := ColorRect.new()
-	rule.color = Color(0.65, 0.10, 0.08, 0.85)
+	rule.color = Color(0.55, 0.11, 0.09, 0.8)
 	rule.custom_minimum_size = Vector2(420, 3)
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var rule_wrap := CenterContainer.new()
 	rule_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rule_wrap.add_child(rule)
 	box.add_child(rule_wrap)
-	var hint := _label("Ele congela quando você olha.\nEle corre quando você vira as costas.", 24, Color(0.84, 0.84, 0.82))
+	var hint := _label("Olhe: ele para. Vire: ele corre.", 22, Color(0.91, 0.89, 0.82, 0.8))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(hint)
-	var play := _button("▶  JOGAR", 40)
+	var play := _button("Jogar", 36)
 	play.pressed.connect(func() -> void:
 		_entrar_tela_cheia_horizontal()
 		play_pressed.emit())
 	box.add_child(play)
-	continue_save_btn = _button("↻  Continuar (save)", 30)
+	continue_save_btn = _button("Continuar", 28)
 	continue_save_btn.visible = false
 	continue_save_btn.pressed.connect(func() -> void:
 		_entrar_tela_cheia_horizontal()
 		continue_save_pressed.emit())
 	box.add_child(continue_save_btn)
 	var how := _button("Como jogar", 26)
-	var how_text := _label("Celular: joystick anda · arrastar olha · MÃO interage\nCORRER / AGACHAR / LUZ são botões de ligar e desligar\nPC: WASD + mouse · Shift corre · C agacha · E interage · F lanterna\nAche 3 fusíveis, religue o painel, pegue a chave e fuja pelo elevador.\nSegredo: a Ala Infantil guarda uma caixinha de música…", 21, Color(0.80, 0.80, 0.78))
+	var how_text := _label("Celular: joystick anda, arrastar olha, MÃO interage.\nPC: WASD, mouse, E interage, F lanterna.\n3 fusíveis, painel, chave, elevador.", 20, Color(0.91, 0.89, 0.82, 0.75))
 	how_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	how_text.visible = false
 	how.pressed.connect(func() -> void: how_text.visible = not how_text.visible)
@@ -488,14 +495,14 @@ func _build_menu() -> void:
 	menu_quality_btn = _button(_quality_text(), 26)
 	menu_quality_btn.pressed.connect(_cycle_quality)
 	box.add_child(menu_quality_btn)
-	var fs := _button("⛶  Tela cheia", 26)
+	var fs := _button("Tela cheia", 26)
 	fs.pressed.connect(func() -> void:
 		if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
 			_sair_tela_cheia()
 		else:
 			_entrar_tela_cheia_horizontal())
 	box.add_child(fs)
-	var version := _label("v0.8.1 — monstro de terror de verdade (esqueleto com rig)", 26, Color(1.0, 0.85, 0.35))
+	var version := _label("v0.8.2", 20, Color(0.91, 0.89, 0.82, 0.55))
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(version)
 	box.add_theme_constant_override("separation", 10)
@@ -510,17 +517,17 @@ func _build_death() -> void:
 	var t := _label("VOCÊ MORREU", 76, Color(0.9, 0.15, 0.12))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(t)
-	var s := _label("ELE TE PEGOU.\nNão olhe para trás... mas também não tire os olhos dele.\nVocê volta ao último checkpoint e mantém seus itens.", 25)
+	var s := _label("Ele te pegou.\nItens mantidos.", 25)
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(s)
-	var b := _button("Continuar do checkpoint", 32)
+	var b := _button("Continuar", 32)
 	b.custom_minimum_size = Vector2(460, 68)
 	b.pressed.connect(func() -> void:
 		death_panel.visible = false
 		continue_pressed.emit())
 	box.add_child(b)
-	var m := _button("Voltar ao menu", 30)
+	var m := _button("Menu", 30)
 	m.custom_minimum_size = Vector2(460, 64)
 	m.pressed.connect(func() -> void:
 		death_panel.visible = false
@@ -530,7 +537,7 @@ func _build_death() -> void:
 func _build_pause() -> void:
 	var box := _panel()
 	pause_panel = box.get_parent()
-	var t := _label("PAUSADO", 54)
+	var t := _label("Pausa", 48)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(t)
 	var resume := _button("Continuar", 30)
@@ -546,21 +553,21 @@ func _build_pause() -> void:
 		set_volume_ui(steps[(idx + 1) % steps.size()] if idx >= 0 else 100.0)
 		volume_changed.emit(volume_pct))
 	box.add_child(volume_btn)
-	var restart := _button("Reiniciar o jogo", 26)
+	var restart := _button("Reiniciar", 26)
 	restart.pressed.connect(func() -> void: restart_pressed.emit())
 	box.add_child(restart)
-	var to_menu := _button("Voltar ao menu", 26)
+	var to_menu := _button("Menu", 26)
 	to_menu.pressed.connect(func() -> void: menu_pressed.emit())
 	box.add_child(to_menu)
-	var arrow_btn := _button("Seta de objetivo: Discreta", 26)
+	var arrow_btn := _button("Seta: Discreta", 26)
 	arrow_btn.pressed.connect(func() -> void:
 		arrow_mode = (arrow_mode + 1) % 2
-		arrow_btn.text = "Seta de objetivo: " + ["Discreta", "Desligada"][arrow_mode])
+		arrow_btn.text = "Seta: " + ["Discreta", "Desligada"][arrow_mode])
 	box.add_child(arrow_btn)
-	var fps := _button("Mostrar FPS: Não", 26)
+	var fps := _button("FPS: Não", 26)
 	fps.pressed.connect(func() -> void:
 		show_fps = not show_fps
-		fps.text = "Mostrar FPS: " + ("Sim" if show_fps else "Não"))
+		fps.text = "FPS: " + ("Sim" if show_fps else "Não"))
 	box.add_child(fps)
 	box.add_theme_constant_override("separation", 10)
 	for c in box.get_children():
@@ -573,7 +580,7 @@ func _build_end() -> void:
 	var t := _label("VOCÊ ESCAPOU", 68, Color(0.95, 0.93, 0.88))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(t)
-	var s := _label("O elevador desce. Atrás da porta, algo arranha o metal...\nObrigado por jogar O SANATÓRIO — Capítulo 1.", 26)
+	var s := _label("Capítulo 1 concluído.", 26)
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(s)
@@ -592,11 +599,16 @@ func show_touch(v: bool) -> void:
 	touch_layer.visible = v
 
 func set_objective(text: String, pos: Vector3) -> void:
-	objective_label.text = "Objetivo: " + text
+	# sem prefixo "Objetivo:" e desbotando com o tempo (v0.8.2)
+	if objective_label.text != text:
+		objective_ttl = 6.0
+	objective_label.text = text
 	objective_pos = pos
 	has_objective = true
 
 func set_items(text: String) -> void:
+	if items_label.text != text:
+		items_ttl = 5.0
 	items_label.text = text
 
 func set_prompt(text: String) -> void:
@@ -628,17 +640,28 @@ func _process(delta: float) -> void:
 		prompt_ttl -= delta
 		if prompt_ttl <= 0.0:
 			prompt_label.text = ""
+	# HUD contextual: objetivo desbota pra 35%, itens somem, barras só
+	# quando importam (a lógica por trás continua igual)
+	objective_ttl = maxf(0.0, objective_ttl - delta)
+	objective_label.modulate.a = lerpf(objective_label.modulate.a,
+		1.0 if objective_ttl > 0.0 else 0.35, clampf(delta * 2.0, 0.0, 1.0))
+	items_ttl = maxf(0.0, items_ttl - delta)
+	items_label.modulate.a = lerpf(items_label.modulate.a,
+		1.0 if items_ttl > 0.0 else 0.0, clampf(delta * 2.0, 0.0, 1.0))
 	if player_ref:
 		battery_bar.value = player_ref.battery
 		stamina_bar.value = player_ref.stamina
+		battery_bar.visible = game_visible and player_ref.battery < 45.0
+		stamina_bar.visible = game_visible and player_ref.stamina < 99.0
 		if has_objective and arrow_label.visible:
 			var to: Vector3 = objective_pos - player_ref.global_position
 			var dist := Vector2(to.x, to.z).length()
 			var ang: float = atan2(-to.x, -to.z) - player_ref.yaw
 			arrow_label.rotation = -ang + PI / 2.0
 			arrow_label.text = "➤"
-			# discreta: desvanece chegando perto, some a menos de 3m
-			var a := clampf((dist - 3.0) / 5.0, 0.0, 1.0) * 0.6
+			# discreta: desvanece chegando perto, some a menos de 6m —
+			# perto do alvo quem guia é o cenário, não a seta
+			var a := clampf((dist - 6.0) / 6.0, 0.0, 1.0) * 0.45
 			if arrow_mode == 1:
 				a = 0.0
 			arrow_label.modulate.a = a
@@ -687,11 +710,17 @@ func _input(event: InputEvent) -> void:
 
 var _game_controls: Array = []
 func set_game_visible(v: bool) -> void:
+	game_visible = v
 	if _game_controls.is_empty():
 		_game_controls = [objective_label, arrow_label, items_label, crosshair,
 			battery_bar, stamina_bar, battery_label]
 	for c in _game_controls:
 		c.visible = v
+	# barras contextuais já no primeiro frame, sem piscar ao entrar
+	battery_label.visible = false
+	if player_ref:
+		battery_bar.visible = v and player_ref.battery < 45.0
+		stamina_bar.visible = v and player_ref.stamina < 99.0
 
 func set_pause(v: bool) -> void:
 	pause_panel.visible = v

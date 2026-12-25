@@ -266,20 +266,20 @@ func _enter_play() -> void:
 func _update_objective() -> void:
 	match act:
 		1:
-			hud.set_objective("Encontre os 3 fusíveis (%d/3)" % fuses, _next_fuse_pos())
+			hud.set_objective("Achar fusíveis (%d/3)" % fuses, _next_fuse_pos())
 		2:
 			if fuses_inserted < 3:
-				hud.set_objective("Leve os fusíveis à Sala de Energia e religue o painel",
+				hud.set_objective("Religar o painel",
 					Vector3(-19.3, 1.4, 5))
 			elif not has_key:
-				hud.set_objective("Pegue a chave do elevador na Enfermaria", Vector3(10, 1, 7.3))
+				hud.set_objective("Chave: Enfermaria", Vector3(10, 1, 7.3))
 			else:
-				hud.set_objective("Vá ao elevador, no fim do corredor", Vector3(19.6, 1.3, 0))
+				hud.set_objective("Elevador: fim do corredor", Vector3(19.6, 1.3, 0))
 		3:
-			hud.set_objective("Entre no elevador e fuja", Vector3(21.6, 1.2, 0))
-	hud.set_items("Fusíveis: %d/3%s%s" % [fuses,
-		"   |   Chave do elevador" if has_key else "",
-		"   |   Segredo: caixinha de música" if relic_found else ""])
+			hud.set_objective("Entrar no elevador", Vector3(21.6, 1.2, 0))
+	hud.set_items("Fusíveis %d/3%s%s" % [fuses,
+		" · Chave" if has_key else "",
+		" · Caixinha" if relic_found else ""])
 
 func _next_fuse_pos() -> Vector3:
 	for it in world.interactables:
@@ -341,7 +341,7 @@ func _try_interact() -> void:
 			fuses += 1
 			audio.play("pickup", -4.0)
 			_save_game()
-			_msg("Você pegou um fusível (%d/3)" % fuses)
+			_msg("Fusível (%d/3)" % fuses)
 			if fuses >= 3 and act == 1:
 				act = 2
 				checkpoint = {"act": 2, "pos": player.global_position, "yaw": player.yaw}
@@ -360,7 +360,7 @@ func _try_interact() -> void:
 			it.node.visible = false
 			player.battery = minf(100.0, player.battery + 55.0)
 			audio.play("pickup", -8.0)
-			_msg("Pilha nova na lanterna.")
+			_msg("Pilha nova.")
 		"key":
 			it.taken = true
 			it.node.visible = false
@@ -369,7 +369,7 @@ func _try_interact() -> void:
 			checkpoint = {"act": 2, "pos": Vector3(10.0, 0.1, 5.6), "yaw": PI}
 			audio.play("key", -4.0)
 			_save_game()
-			_msg("Chave do elevador! Agora fuja.")
+			_msg("Chave do elevador.")
 			if not flashback_done:
 				flashback_done = true
 				_play_cutscene("flashback", func() -> void:
@@ -381,9 +381,9 @@ func _try_interact() -> void:
 			_update_objective()
 		"panel":
 			if fuses_inserted >= 3:
-				_msg("O painel já está ligado.")
+				_msg("Painel ligado.")
 			elif fuses <= fuses_inserted:
-				_msg("Faltam fusíveis. Você tem %d de 3." % fuses)
+				_msg("Faltam fusíveis (%d/3)." % fuses)
 				audio.play("click", -6.0)
 			else:
 				fuses_inserted = fuses
@@ -419,7 +419,7 @@ func _try_interact() -> void:
 					monster.hear_noise(player.global_position, 1.0)
 				else:
 					monster.set_dormant()
-				_msg("Segredo encontrado. A música chamou ele. Corra ou se esconda!")
+				_msg("A música chamou ele.")
 				_update_objective()
 				_enter_play())
 			return
@@ -427,14 +427,14 @@ func _try_interact() -> void:
 			_enter_locker(it)
 		"elevator":
 			if elevator_state == 1:
-				_msg("Aguarde… o elevador está vindo.", 1.2)
+				_msg("Aguarde…", 1.2)
 			elif elevator_state == 2:
-				_msg("Entre no elevador!", 1.5)
+				_msg("Entre no elevador.", 1.5)
 			elif not world.power_on:
-				_msg("Sem energia. Religue o painel na Sala de Energia.")
+				_msg("Sem energia.")
 				audio.play("click", -6.0)
 			elif not has_key:
-				_msg("Trancado. Precisa da chave da Enfermaria.")
+				_msg("Trancado. Sem chave.")
 				audio.play("click", -6.0)
 			else:
 				act = 3
@@ -443,7 +443,7 @@ func _try_interact() -> void:
 				elevator_timer = 1.4
 				_save_game()
 				audio.play("click", -4.0)
-				_msg("Elevador chamado. Aguarde…", 1.6)
+				_msg("Aguarde…", 1.6)
 				_update_objective()
 
 func _enter_locker(it: Dictionary) -> void:
@@ -461,7 +461,7 @@ func _enter_locker(it: Dictionary) -> void:
 	player.set_view(player.hide_center_yaw, 0.0)
 	hud.set_locker_view(true)
 	audio.play("locker", -6.0)
-	_msg("Escondido. Olhe pelas frestas. Mão/E para sair.")
+	_msg("Escondido. Mão/E: sair.")
 
 func _exit_locker() -> void:
 	player.hidden = false
@@ -792,7 +792,7 @@ func _process(delta: float) -> void:
 			for it in world.interactables:
 				if it.kind == "elevator":
 					it.taken = true  # some o prompt "chamar" pra sempre
-			_msg("O elevador abriu! Entre!", 3.5)
+			_msg("Entre no elevador.", 3.5)
 			_update_objective()
 	# elevador abrindo/fechando suave
 	if absf(elevator_open_amount - elevator_target) > 0.001:
@@ -815,11 +815,11 @@ func _process(delta: float) -> void:
 			if prompt_lock > 0.0:
 				pass  # mensagem importante na tela, não sobrescreve
 			elif player.hidden:
-				hud.set_prompt("Escondido no armário. Mão/E para sair.")
+				hud.set_prompt("Escondido. Mão/E: sair.")
 			elif elevator_state == 1:
-				hud.set_prompt("Aguarde… o elevador está vindo")
+				hud.set_prompt("Aguarde…")
 			elif elevator_state == 2 and act == 3:
-				hud.set_prompt("Entre no elevador!")
+				hud.set_prompt("Entre no elevador.")
 			elif not near_item.is_empty():
 				hud.set_prompt(near_item.label if DisplayServer.is_touchscreen_available() else "[E] " + near_item.label)
 			# perigo: vinheta + batimento conforme distância
@@ -841,7 +841,7 @@ func _process(delta: float) -> void:
 				ala_scare_done = true
 				audio.play("musicbox", -14.0)
 				audio.play("whisper", -10.0)
-				_msg("Uma caixinha de música toca sozinha na Ala Infantil…")
+				_msg("A caixinha tocou sozinha.")
 			# entrou no elevador?
 			if act == 3 and elevator_open_amount > 0.8 and player.global_position.x > 20.7:
 				_win()
