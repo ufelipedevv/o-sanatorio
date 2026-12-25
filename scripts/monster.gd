@@ -1,14 +1,16 @@
 extends CharacterBody3D
-## Monstro v0.8: asset com RIG do Quaternius (Ultimate Monsters, CC0,
-## "Demon") com animações Idle/Walk/Run/Punch mapeadas por estado da IA.
-## O modelo Meshy antigo ficou guardado em monstro-meshy-original.glb.
+## Monstro v0.8.1: asset com RIG "Skeleton Zombie" (Winged Relay Asset
+## Studio, licença livre p/ jogos comerciais) — esqueleto pálido curvado
+## de roupas rasgadas, animações ZombieWalk/Run/Swipe/Bite por estado.
+## O Felipe rejeitou o Demon estilizado da v0.8 ("que monstro feio");
+## Demon e Meshy ficaram guardados em assets/modelos/reserva/.
 ## Animação procedural por código continua como camada de peso/tremor e
 ## (delta time + interpolação) e IA clássica do jogo:
 ## congela encarado com luz, corre quando não é olhado, ouve corrida.
 
 signal caught_player
 
-const MODEL_PATH := "res://assets/modelos/monstro-quaternius.glb"
+const MODEL_PATH := "res://assets/modelos/monstro-esqueleto.glb"
 const HEIGHT := 2.25
 
 enum State { IDLE, PATROL, HUNT, FROZEN, SEARCH, SCRIPTED, JUMPSCARE }
@@ -69,20 +71,24 @@ func _ready() -> void:
 	var packed: PackedScene = load(MODEL_PATH)
 	if packed:
 		model_inner = packed.instantiate()
-		# Demon do Quaternius: AABB ~3.12 de altura, origem nos pés
-		var s := HEIGHT / 3.12
-		model_inner.scale = Vector3.ONE * s
+		# Skeleton Zombie: 1,85m de altura, origem nos pés. Ele encara
+		# +Z no Godot (conferido em captura: sem girar, anda de costas),
+		# então gira 180° pra encarar -Z como o resto do jogo espera.
+		# Escala pra 2,25m e afina um pouco: silhueta alta e magra.
+		var s := HEIGHT / 1.85
+		model_inner.scale = Vector3(s * 0.92, s, s * 0.92)
+		model_inner.rotation.y = PI
 		model_inner.position.y = 0.0
 		model_root.add_child(model_inner)
 		_darken_materials(model_inner)
 		anim_player = model_inner.find_child("AnimationPlayer", true, false)
 		if anim_player:
 			# loops ligados no código (o GLB vem com loop desligado)
-			for a_name in ["Idle", "Walk", "Run"]:
+			for a_name in ["ZombieWalk", "ZombieRun"]:
 				if anim_player.has_animation(a_name):
 					anim_player.get_animation(a_name).loop_mode = Animation.LOOP_LINEAR
-			anim_player.play("Idle")
-			anim_state = "Idle"
+			anim_player.play("ZombieWalk")
+			anim_state = "ZombieWalk"
 			print("Monstro riggado detectado, animações: ", anim_player.get_animation_list())
 		else:
 			_apply_coat_shader(model_inner)  # shader só no modelo sem rig
@@ -96,8 +102,8 @@ func _ready() -> void:
 	model_root.add_child(eye_glow)
 
 func _darken_materials(node: Node) -> void:
-	# o Demon do Quaternius é vermelho vivo; escurece/dessatura pra
-	# combinar com o terror do sanatório (multiplica a textura)
+	# escurece/dessatura o esqueleto (roupa marrom vira trapo sujo
+	# acinzentado, osso pálido continua) pro clima do sanatório
 	for child in node.get_children():
 		_darken_materials(child)
 	if node is MeshInstance3D:
@@ -106,7 +112,7 @@ func _darken_materials(node: Node) -> void:
 			var orig := mi.mesh.surface_get_material(i)
 			if orig is StandardMaterial3D:
 				var m := (orig as StandardMaterial3D).duplicate() as StandardMaterial3D
-				m.albedo_color = Color(0.42, 0.34, 0.40)
+				m.albedo_color = Color(0.62, 0.66, 0.62)
 				m.roughness = 0.9
 				mi.set_surface_override_material(i, m)
 
@@ -412,26 +418,33 @@ func _check_stuck(delta: float, desired_speed: float, move_dir: Vector3) -> void
 	repath_timer = 0.0
 
 func _play_rigged_anim() -> void:
-	# v0.8: animações do rig por estado, velocidade casada com o
-	# deslocamento real (sem deslizar) e blend curto entre trocas.
+	# v0.8.1: animações do rig por estado, velocidade casada com o
+	# deslocamento real e blend curto entre trocas. O asset não tem
+	# Idle: parado/congelado usa o ZombieWalk bem lento (balanço
+	# sinistro) + tremor da camada procedural. Velocidades de viagem
+	# dos clipes (já na escala 2,25m): Walk ~0,53 m/s, Run ~1,97 m/s.
 	if anim_player == null:
 		return
-	var want := "Idle"
-	var want_speed := 1.0
+	var want := "ZombieWalk"
+	var want_speed := 0.14  # menu/cutscene: balanço lento, quase parado
 	match state:
 		State.JUMPSCARE:
-			want = "Punch"
-			want_speed = 1.25
+			want = "ZombieSwipe"
+			want_speed = 1.7
 		State.FROZEN:
-			want = "Idle"
-			want_speed = 0.35  # quase parado, tremor vem da camada procedural
+			want = "ZombieWalk"
+			want_speed = 0.1  # quase parado, tremor vem da camada procedural
 		State.HUNT:
-			want = "Run" if speed_smooth > 2.0 else "Walk"
-			want_speed = clampf(speed_smooth / 3.6, 0.7, 1.5)
+			if speed_smooth > 2.0:
+				want = "ZombieRun"
+				want_speed = clampf(speed_smooth / 1.97, 0.9, 2.2)
+			else:
+				want = "ZombieWalk"
+				want_speed = clampf(speed_smooth / 0.53, 0.8, 2.6)
 		_:
 			if speed_smooth > 0.25:
-				want = "Walk"
-				want_speed = clampf(speed_smooth / 1.35, 0.6, 1.6)
+				want = "ZombieWalk"
+				want_speed = clampf(speed_smooth / 0.53, 0.8, 2.6)
 	if not anim_player.has_animation(want):
 		return
 	if want != anim_state:

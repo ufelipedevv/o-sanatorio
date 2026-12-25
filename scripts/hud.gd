@@ -495,7 +495,7 @@ func _build_menu() -> void:
 		else:
 			_entrar_tela_cheia_horizontal())
 	box.add_child(fs)
-	var version := _label("v0.8 — monstro com rig, menu novo, músicas e sons", 26, Color(1.0, 0.85, 0.35))
+	var version := _label("v0.8.1 — monstro de terror de verdade (esqueleto com rig)", 26, Color(1.0, 0.85, 0.35))
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(version)
 	box.add_theme_constant_override("separation", 10)

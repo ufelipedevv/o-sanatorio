@@ -44,17 +44,20 @@ Capítulo 2 = novas salas em `world.gd`, novas cenas em `cutscenes.gd`, novos at
 O Felipe gera modelos no **Meshy** e no **Tripo 3D** a partir de imagens de referência
 (`~/workspace/jogo-terror/modelos-referencia/`).
 
-- **Monstro (v0.8):** `assets/modelos/monstro-quaternius.glb` — asset
-  **"Demon" do pack Ultimate Monsters, do Quaternius, licença CC0 1.0**
-  (domínio público, uso comercial liberado, sem atribuição obrigatória;
-  fonte: https://quaternius.com/packs/ultimatemonsters.html, baixado em
-  25/12/2026 a pedido do Felipe). Já vem **com rig e animações**
-  (Idle/Walk/Run/Punch/HitReact/Death), 6,7k triângulos, textura
-  1024, GLB de 540KB sem decoder; animações mapeadas por estado da IA
-  com velocidade casada com o deslocamento. Material escurecido pra
-  combinar com o terror. **O modelo Meshy antigo ficou guardado** em
-  `assets/modelos/reserva/monstro-meshy-original.glb` (fora do export):
-  se o Felipe não gostar do visual novo, volta trocando o MODEL_PATH.
+- **Monstro (v0.8.1):** `assets/modelos/monstro-esqueleto.glb` — asset
+  **"Skeleton Zombie", de Blaine Ritz / Winged Relay Asset Studio**
+  (fonte: https://ritzman99.itch.io/free-skeleton-zombie, baixado em
+  25/12/2026). Licença do asset: uso livre em jogos comerciais e não
+  comerciais, com modificação, crédito apreciado mas opcional; proibido
+  revender/redistribuir o asset sozinho. Esqueleto pálido curvado de
+  roupas rasgadas, **com rig (21 ossos) e animações**
+  (ZombieWalk/ZombieRun/ZombieSwipe/ZombieBite), 14,6k triângulos,
+  texturas 1024 em JPEG, GLB de 1,8MB sem decoder; animações mapeadas
+  por estado da IA com velocidade casada com o deslocamento, material
+  dessaturado pra combinar com o terror hospitalar. O Felipe rejeitou
+  o "Demon" estilizado do Quaternius da v0.8 ("que monstro feio");
+  **Demon e Meshy ficaram guardados** em `assets/modelos/reserva/`
+  (fora do export) pra voltar trocando o MODEL_PATH se ele quiser.
   Se um dia vier o Paciente 33 riggado do Meshy/Tripo, o slot é o mesmo.
 - **Props substituíveis:** coloque o GLB na pasta com o nome certo e reexporte;
   o jogo usa ele no lugar do prop procedural, já escalado:
@@ -177,6 +180,12 @@ O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
   por código (sem arquivos nem licença de terceiros), som de toque nos
   botões, volume/mudo na pausa pelo botão Volume. Download não cresce:
   o GLB novo (540KB) substitui o antigo (2,5MB) no export.
+- **v0.8.1** — o Felipe rejeitou o Demon estilizado da v0.8 ("que
+  monstro feio") e pediu outro asset mais assustador: monstro trocado
+  pelo **Skeleton Zombie** (esqueleto pálido curvado, rig + animações
+  de andar/correr/atacar, ver seção Modelos 3D), material dessaturado
+  pro clima hospitalar, jumpscare com ZombieSwipe, parado/congelado
+  com balanço lento + tremor. Demon e Meshy guardados na reserva.
   *(build atual, versão bem visível no menu)*
 - **v1.0** — completa: modelo riggado quando o Felipe conseguir gerar,
   performance comprovada no moto g05
