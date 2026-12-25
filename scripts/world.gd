@@ -24,6 +24,13 @@ var power_on := false
 var rng := RandomNumberGenerator.new()
 var mm_queues := {}  # chave -> {mesh, mat, xfs, shadow} p/ MultiMesh
 var bulb_mmi: MultiMeshInstance3D = null
+# v0.9 capítulo 2: subsolo deslocado +100 em X (mesmo shell, outro andar)
+const BX := 100.0
+var basement_lights: Array = []
+var water_mesh: MeshInstance3D = null
+var flood_gate_body: StaticBody3D = null
+var drained := false
+var placed_musicbox: MeshInstance3D = null
 var _unit_box: BoxMesh = null
 var _unit_cyl: CylinderMesh = null
 # campos de ruído compartilhados (gerados 1x em C++ via get_image e reusados
@@ -51,6 +58,7 @@ func _ready() -> void:
 	_build_props()
 	_build_lights()
 	_build_items()
+	_build_basement()
 	_build_nav()
 	_flush_multimesh()
 
@@ -661,6 +669,17 @@ func _make_materials() -> void:
 	_flat("lamp_on", Color(1.0, 0.93, 0.78), 0.4, 0.0, 2.4)
 	_flat("red_light", Color(1.0, 0.12, 0.08), 0.4, 0.0, 2.5)
 	_flat("iv_bag", Color(0.78, 0.82, 0.74), 0.35, 0.0, 0.25)
+	# v0.9 subsolo: água, vitral, vapor, correia (sem textura nova)
+	_flat("water", Color(0.05, 0.11, 0.13, 0.82), 0.12, 0.1)
+	mats.water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_flat("glass_blue", Color(0.10, 0.17, 0.30), 0.4, 0.0, 0.55)
+	_flat("glass_red", Color(0.28, 0.07, 0.08), 0.4, 0.0, 0.45)
+	_flat("glass_amber", Color(0.32, 0.22, 0.09), 0.4, 0.0, 0.45)
+	_flat("steam", Color(0.75, 0.80, 0.82, 0.16), 1.0)
+	mats.steam.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mats.steam.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mats.steam.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_flat("strap", Color(0.16, 0.10, 0.07), 0.95)
 	mats.blood.albedo_color.a = 0.94
 	mats.blood.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mats.blood.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -1823,9 +1842,14 @@ func set_power(on: bool) -> void:
 		el.mesh.material = mats.lamp_on if on else mats.red_light
 
 func _process(_delta: float) -> void:
+	var t := Time.get_ticks_msec() / 1000.0
+	for e in basement_lights:
+		if e.flicker:
+			var n := sin(t * 43.0 + e.seed) * sin(t * 29.0 + e.seed * 2.0)
+			var drop := 0.15 if n > 0.86 else 1.0
+			e.light.light_energy = e.energy * drop * (0.92 + 0.08 * sin(t * 80.0 + e.seed))
 	if not power_on:
 		return
-	var t := Time.get_ticks_msec() / 1000.0
 	for e in flicker_lights:
 		var n := sin(t * 47.0 + e.seed) * sin(t * 31.0 + e.seed * 2.0)
 		var n2 := sin(t * 13.0 + e.seed * 3.0)
@@ -1884,7 +1908,7 @@ func _build_items() -> void:
 
 func animate_items(t: float) -> void:
 	for it in interactables:
-		if it.kind in ["fuse", "key", "battery", "relic"] and not it.taken and it.node:
+		if it.kind in ["fuse", "key", "battery", "relic", "director_key", "musicbox2", "keyring"] and not it.taken and it.node:
 			it.node.position.y = it.base_y + sin(t * 1.1 + it.phase) * 0.015
 			it.node.rotation.y = it.phase + sin(t * 0.35 + it.phase) * 0.25
 
@@ -1921,14 +1945,25 @@ func _build_nav() -> void:
 		_link(door, inside)
 		_link(inside, center)
 		_link(door, _nearest_nav(Vector3(r.door_x, 0, 0), door))
-	# corredor em cadeia
-	var corridor: Array = []
-	for i in nav_nodes.size():
-		if absf(nav_nodes[i].z) < 0.1:
-			corridor.append(i)
-	corridor.sort_custom(func(a, b): return nav_nodes[a].x < nav_nodes[b].x)
-	for i in corridor.size() - 1:
-		_link(corridor[i], corridor[i + 1])
+	# v0.9: nós do subsolo (componente separado, sem ponte pro cap.1)
+	for x in range(-18, 19, 4):
+		_add_nav(_bpos(x, 0, 0))
+	_add_nav(_bpos(19, 0, 0))
+	for room in [[-16.0, -1], [-16.0, 1], [-6.5, 1], [1.5, 1], [10.0, 1],
+			[17.0, 1], [17.0, -1]]:
+		var door := _add_nav(_bpos(room[0], 0, room[1] * 1.2))
+		var inside := _add_nav(_bpos(room[0], 0, room[1] * 3.4))
+		_link(door, inside)
+		_link(door, _nearest_nav(_bpos(room[0], 0, 0), door))
+	# corredor em cadeia, por andar (nunca liga cap.1 <-> subsolo)
+	for basement in [false, true]:
+		var corridor: Array = []
+		for i in nav_nodes.size():
+			if absf(nav_nodes[i].z) < 0.1 and (nav_nodes[i].x > 50.0) == basement:
+				corridor.append(i)
+		corridor.sort_custom(func(a, b): return nav_nodes[a].x < nav_nodes[b].x)
+		for i in corridor.size() - 1:
+			_link(corridor[i], corridor[i + 1])
 
 func _add_nav(p: Vector3) -> int:
 	nav_nodes.append(p)
@@ -1984,3 +2019,352 @@ func find_path(from: Vector3, to: Vector3) -> Array[Vector3]:
 	if path.size() > 1:
 		path.pop_front()
 	return path
+
+# ---------------------------------------------------------------- v0.9
+# CAPÍTULO 2 — O Andar de Baixo. Subsolo deslocado +100 em X: mesmo
+# shell do cap.1 (corredor + salas), materiais/MultiMesh reaproveitados,
+# 8 luzes reais fracas (emergência/vitral), escuro de verdade sem tela
+# preta. Norte: Tratamento, Arquivo, Lavanderia, Capela, Escada.
+# Sul: Saguão (spawn), Quarto 33 (leste, depois do corredor alagado).
+func _bpos(x: float, y: float, z: float) -> Vector3:
+	return Vector3(BX + x, y, z)
+
+func _basement_light(pos: Vector3, color: Color, energy: float, range_m: float, flicker := false) -> void:
+	var omni := OmniLight3D.new()
+	omni.position = pos
+	omni.light_color = color
+	omni.light_energy = energy
+	omni.omni_range = range_m
+	omni.omni_attenuation = 1.4
+	omni.shadow_enabled = false
+	omni.distance_fade_enabled = true
+	omni.distance_fade_begin = 9.0
+	omni.distance_fade_length = 4.0
+	add_child(omni)
+	basement_lights.append({"light": omni, "flicker": flicker,
+		"energy": energy, "seed": rng.randf() * 100.0})
+
+func _gurney(pos: Vector3, rot_y: float, straps := true) -> void:
+	_table(pos, rot_y, mats.metal, true)
+	if straps:
+		var rot := Basis(Vector3.UP, rot_y)
+		for lx in [-0.55, 0.05, 0.6]:
+			_queue_box(mats.strap, pos + rot * Vector3(lx, 0.92, 0),
+				Vector3(0.09, 0.035, 0.66), rot_y)
+			_queue_box(mats.metal, pos + rot * Vector3(lx, 0.94, 0.3),
+				Vector3(0.07, 0.03, 0.09), rot_y)
+
+func _shelf(pos: Vector3, rot_y: float) -> void:
+	var rot := Basis(Vector3.UP, rot_y)
+	_queue_box(mats.rust, pos + Vector3(0, 1.15, 0), Vector3(2.6, 2.3, 0.45), rot_y, true)
+	for row in 4:
+		_queue_box(mats.dark, pos + rot * Vector3(0, 0.35 + row * 0.55, 0.24),
+			Vector3(2.45, 0.42, 0.03), rot_y)
+		for k in 6:
+			if (k + row) % 4 == 3:
+				continue  # buraco na prateleira: arquivo saqueado
+			var bm: Material = [mats.paper, mats.wood, mats.trim][(k + row) % 3]
+			_queue_box(bm, pos + rot * Vector3(-1.05 + k * 0.42, 0.35 + row * 0.55, 0.27),
+				Vector3(0.34, 0.4, 0.06), rot_y + rng.randf_range(-0.04, 0.04))
+	_collide(pos + Vector3(0, 1.15, 0), Vector3(2.6, 2.3, 0.5), rot_y)
+
+func _pew(pos: Vector3, rot_y: float) -> void:
+	var rot := Basis(Vector3.UP, rot_y)
+	_queue_box(mats.wood, pos + Vector3(0, 0.46, 0), Vector3(2.4, 0.07, 0.42), rot_y, true)
+	_queue_box(mats.wood, pos + rot * Vector3(0, 0.82, -0.24), Vector3(2.4, 0.55, 0.06), rot_y, true)
+	for sx in [-1.1, 1.1]:
+		_queue_box(mats.wood, pos + rot * Vector3(sx, 0.3, 0), Vector3(0.08, 0.6, 0.5), rot_y)
+	_collide(pos + Vector3(0, 0.45, 0), Vector3(2.4, 0.9, 0.55), rot_y)
+
+func _build_basement() -> void:
+	# chão/teto/paredes externas (mesma planta, outro andar)
+	_queue_box(mats.floor, _bpos(0, -0.1, 0), Vector3(41, 0.2, 17))
+	_collide(_bpos(0, -0.1, 0), Vector3(41, 0.2, 17))
+	_queue_box(mats.ceil, _bpos(0, WALL_H + 0.1, 0), Vector3(41, 0.2, 17))
+	wall_z(-8, 8, BX - 20)
+	wall_x(BX - 20, BX + 20, 8)
+	wall_x(BX - 20, BX + 20, -8)
+	wall_z(-8, 8, BX + 20)
+	# corredor: portas norte Tratamento/Arquivo/Lavanderia/Capela/Escada
+	_wall_corridor_b(2.0, [-16.0, -6.5, 1.5, 10.0, 17.0])
+	# sul: Saguão / Quarto 33
+	_wall_corridor_b(-2.0, [-16.0, 17.0])
+	# divisórias
+	for dx in [-12.0, -10.0, -3.0, 6.0, 14.0]:
+		wall_z(2, 8, BX + dx)
+	for dx in [-12.0, 14.0]:
+		wall_z(-8, -2, BX + dx)
+	# bolsões cegos sul x[-12,14] (parede do corredor já fecha; enche o fundo)
+	_queue_box(mats.dark, _bpos(1, WALL_H / 2, -5), Vector3(26, WALL_H, 0.25))
+	# placas
+	_sign("TRATAMENTO", _bpos(-16, 2.45, 1.84), PI)
+	_sign("ARQUIVO MORTO", _bpos(-6.5, 2.45, 1.84), PI, Color(0.88, 0.90, 0.84), 2.2)
+	_sign("LAVANDERIA", _bpos(1.5, 2.45, 1.84), PI)
+	_sign("CAPELA", _bpos(10, 2.45, 1.84), PI)
+	_sign("ESCADA", _bpos(17, 2.45, 1.84), PI, Color(0.72, 0.82, 0.68))
+	_sign("SUBSOLO", _bpos(-16, 2.45, -1.84), 0.0, Color(0.85, 0.6, 0.5))
+	_sign("QUARTO 33", _bpos(17, 2.45, -1.84), 0.0, Color(0.9, 0.75, 0.6))
+	# luzes do subsolo: 8 reais, fracas, motivadas (emergência/vitral)
+	for ex in [-17.0, -2.0, 12.0]:  # emergência vermelha do corredor
+		_basement_light(_bpos(ex, 2.85, 0), Color(1.0, 0.22, 0.14), 0.55, 8.0, ex == -2.0)
+		_queue_box(mats.dark, _bpos(ex, 3.02, 0), Vector3(0.26, 0.1, 0.26))
+		_queue_box(mats.red_light, _bpos(ex, 2.94, 0), Vector3(0.18, 0.09, 0.18))
+	_basement_light(_bpos(-16, 2.9, -5), Color(0.9, 0.75, 0.6), 0.5, 8.0, true)   # saguão
+	_basement_light(_bpos(-16, 2.9, 5), Color(0.75, 0.9, 0.85), 0.55, 8.5, true)  # tratamento
+	_basement_light(_bpos(1.5, 2.9, 5), Color(0.7, 0.85, 0.9), 0.5, 9.0, true)    # lavanderia
+	_basement_light(_bpos(10, 2.4, 6.8), Color(0.35, 0.5, 0.95), 0.85, 9.0)       # vitral
+	_basement_light(_bpos(17, 2.2, -5), Color(0.85, 0.6, 0.45), 0.4, 7.0, true)   # quarto 33
+	# tubulação do teto + cabos caídos (anti-bloco, igual cap.1)
+	for zz in [-1.7, 1.7]:
+		_queue_cyl_between(mats.rust, _bpos(-19.5, 3.15, zz), _bpos(19.5, 3.15, zz), 0.09)
+	for cx in [-9.0, 5.0, 15.0]:
+		_queue_cyl_between(mats.dark, _bpos(cx, 3.28, -1.85), _bpos(cx + 0.3, 2.92, -0.4), 0.018)
+		_queue_cyl_between(mats.dark, _bpos(cx + 0.3, 2.92, -0.4), _bpos(cx - 0.15, 3.28, 1.85), 0.018)
+	_build_saguao()
+	_build_tratamento()
+	_build_arquivo()
+	_build_lavanderia()
+	_build_capela()
+	_build_quarto33()
+	_build_escada()
+	_build_flooded()
+	_build_basement_items()
+
+func _wall_corridor_b(z: float, doors: Array) -> void:
+	# igual _wall_corridor mas sem corrimão/armários do cap.1 e com BX
+	var cuts: Array = [-20.0]
+	for d in doors:
+		cuts.append(d - 0.65)
+		cuts.append(d + 0.65)
+	cuts.append(20.0)
+	var i := 0
+	while i < cuts.size() - 1:
+		var x0: float = BX + cuts[i]
+		var x1: float = BX + cuts[i + 1]
+		if i % 2 == 0:
+			_wall_run_x(x0, x1, z)
+		else:
+			_queue_box(mats.wall, Vector3((x0 + x1) / 2, (WALL_H + 2.25) / 2, z),
+				Vector3(x1 - x0, WALL_H - 2.25, 0.25), 0.0, true)
+			_collide(Vector3((x0 + x1) / 2, (WALL_H + 2.25) / 2, z),
+				Vector3(x1 - x0, WALL_H - 2.25, 0.25))
+			_door_frame((x0 + x1) / 2, z)
+		i += 1
+	var side := int(signf(z))
+	for k in doors.size():
+		_door_leaf(BX + doors[k], z, side, k % 2 == 1)
+
+func _build_saguao() -> void:
+	# portas do elevador quebrado na parede oeste + bancos tortos
+	for sz in [-0.5, 0.5]:
+		_queue_box(mats.metal, _bpos(-19.82, 1.2, -5 + sz), Vector3(0.14, 2.4, 0.98), 0.0, true)
+	_queue_box(mats.trim, _bpos(-19.8, 2.58, -5), Vector3(0.18, 0.36, 2.5))
+	_queue_box(mats.red_light, _bpos(-19.7, 2.58, -5), Vector3(0.06, 0.13, 0.3))
+	_queue_box(mats.dark, _bpos(-19.78, 1.2, -5), Vector3(0.05, 2.4, 0.07))  # fresta
+	for bx in [-17.5, -14.5]:
+		_queue_box(mats.wood, _bpos(bx, 0.46, -7.3), Vector3(2.2, 0.07, 0.45), 0.04 if bx < -16 else -0.1, true)
+		_queue_box(mats.wood, _bpos(bx, 0.85, -7.55), Vector3(2.2, 0.5, 0.06), 0.0, true)
+		_collide(_bpos(bx, 0.45, -7.35), Vector3(2.2, 0.9, 0.55))
+	_locker(_bpos(-12.6, 0, -3.0), -PI / 2)
+	_poster("poster_warn", _bpos(-16, 1.8, -2.16), PI, 0.06)
+	_extinguisher(_bpos(-19.5, 0, -2.6), PI / 2)
+
+func _build_tratamento() -> void:
+	_gurney(_bpos(-17.8, 0, 5.2), 0.12)
+	_gurney(_bpos(-14.6, 0, 6.4), PI - 0.08)
+	_gurney(_bpos(-13.9, 0, 3.7), PI / 2 + 0.2, false)
+	# aparelho de choque procedural: caixa, mostradores, cabos, eletrodos
+	_queue_box(mats.metal, _bpos(-19.2, 0.85, 5.0), Vector3(0.9, 1.7, 1.5), 0.0, true)
+	_collide(_bpos(-19.2, 0.85, 5.0), Vector3(0.9, 1.7, 1.5))
+	for k in 3:
+		_queue_cyl(mats.paper, Transform3D(
+			Basis.from_euler(Vector3(0, 0, PI / 2)) * Basis.from_scale(Vector3(0.14, 0.04, 0.14)),
+			_bpos(-18.72, 1.35 - k * 0.38, 4.65)))
+		_queue_box(mats.red_light if k == 0 else mats.dark,
+			_bpos(-18.72, 1.35 - k * 0.38, 5.15), Vector3(0.05, 0.07, 0.07))
+	_queue_box(mats.hazard, _bpos(-18.72, 0.32, 5.0), Vector3(0.05, 0.3, 1.3))
+	_queue_cyl_between(mats.dark, _bpos(-18.8, 1.5, 5.4), _bpos(-17.9, 0.95, 5.3), 0.022)
+	_queue_cyl_between(mats.dark, _bpos(-18.8, 1.2, 5.6), _bpos(-17.7, 0.92, 5.0), 0.022)
+	_queue_box(mats.metal, _bpos(-17.85, 0.95, 5.3), Vector3(0.16, 0.05, 0.16))
+	_queue_box(mats.metal, _bpos(-17.65, 0.93, 5.0), Vector3(0.16, 0.05, 0.16))
+	_table(_bpos(-13.2, 0, 7.3), 0, mats.metal)
+	_iv_stand(_bpos(-18.9, 0, 6.8))
+	_locker(_bpos(-12.6, 0, 3.0), -PI / 2)
+	_poster("poster_eye", _bpos(-16, 1.85, 7.86), PI, -0.05)
+
+func _build_arquivo() -> void:
+	# labirinto curto de estantes com vãos alternados
+	_shelf(_bpos(-8.6, 0, 4.2), 0.0)
+	_shelf(_bpos(-5.2, 0, 4.2), 0.0)
+	_shelf(_bpos(-6.9, 0, 6.6), 0.0)
+	_shelf(_bpos(-9.5, 0, 6.6), PI / 2)
+	_shelf(_bpos(-3.6, 0, 6.4), PI / 2)
+	_table(_bpos(-6.5, 0, 7.35), 0, mats.wood)
+	for i in 12:  # papéis caídos entre estantes
+		_queue_box_basis(mats.paper, _bpos(rng.randf_range(-9.4, -3.8), 0.03,
+			rng.randf_range(2.8, 7.4)), Vector3(0.3, 0.02, 0.42),
+			Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)))
+
+func _build_lavanderia() -> void:
+	for k in 4:
+		var tx := -1.6 + k * 2.1
+		_queue_cyl(mats.rust, Transform3D(Basis.from_scale(Vector3(0.85, 1.05, 0.85)),
+			_bpos(tx, 0.53, 6.7)))
+		_queue_cyl(mats.water, Transform3D(Basis.from_scale(Vector3(0.76, 0.04, 0.76)),
+			_bpos(tx, 1.02, 6.7)))
+		_queue_cyl_between(mats.metal, _bpos(tx, 1.1, 7.4), _bpos(tx, 2.6, 7.8), 0.045)
+		_collide(_bpos(tx, 0.55, 6.7), Vector3(1.6, 1.1, 1.6))
+	# varal de lençóis + vapor barato (planos translúcidos inclinados)
+	_queue_cyl_between(mats.metal, _bpos(-2.4, 2.5, 4.6), _bpos(5.4, 2.5, 4.6), 0.02)
+	for k in 5:
+		_queue_box(mats.sheet, _bpos(-1.8 + k * 1.55, 1.85, 4.6 + (0.05 if k % 2 else -0.05)),
+			Vector3(1.25, 1.3, 0.03), rng.randf_range(-0.06, 0.06))
+	for k in 6:
+		_queue_box_basis(mats.steam, _bpos(-1.5 + k * 1.3, 1.7 + (k % 3) * 0.35, 6.2),
+			Vector3(1.5, 0.9, 0.02),
+			Basis.from_euler(Vector3(rng.randf_range(-0.4, 0.4), rng.randf_range(-0.5, 0.5), 0.2)))
+	# bomba: motor, tubo grosso pro corredor, válvula vermelha
+	_queue_box(mats.rust, _bpos(5.2, 0.55, 3.2), Vector3(1.3, 1.1, 1.0), 0.1, true)
+	_queue_cyl(mats.metal, Transform3D(
+		Basis.from_euler(Vector3(0, 0, PI / 2)) * Basis.from_scale(Vector3(0.34, 0.9, 0.34)),
+		_bpos(5.2, 1.25, 3.2)))
+	_queue_cyl_between(mats.rust, _bpos(5.2, 1.3, 3.2), _bpos(5.9, 2.9, 2.4), 0.11)
+	_queue_cyl(mats.red_paint, Transform3D(
+		Basis.from_euler(Vector3(PI / 2, 0, 0)) * Basis.from_scale(Vector3(0.17, 0.04, 0.17)),
+		_bpos(5.2, 1.62, 2.62)))
+	_collide(_bpos(5.2, 0.7, 3.2), Vector3(1.4, 1.4, 1.1))
+	_locker(_bpos(-2.4, 0, 2.75), PI)
+
+func _build_capela() -> void:
+	for row in 3:
+		_pew(_bpos(8.3, 0, 4.3 + row * 1.15), PI / 2)
+		_pew(_bpos(11.7, 0, 4.3 + row * 1.15), PI / 2)
+	# altar + cruz torta
+	_queue_box(mats.wood, _bpos(10, 0.55, 7.2), Vector3(2.2, 1.1, 0.7), 0.03, true)
+	_queue_box(mats.sheet, _bpos(10, 1.14, 7.2), Vector3(2.3, 0.06, 0.8), 0.03)
+	_collide(_bpos(10, 0.55, 7.2), Vector3(2.2, 1.1, 0.7))
+	_queue_box_basis(mats.wood, _bpos(10, 2.35, 7.8), Vector3(0.09, 1.3, 0.06),
+		Basis(Vector3.BACK, 0.09))
+	_queue_box_basis(mats.wood, _bpos(10, 2.55, 7.8), Vector3(0.75, 0.09, 0.06),
+		Basis(Vector3.BACK, 0.09))
+	# vitral quebrado: grade de vidros coloridos, buracos escuros
+	var glass_mats: Array = [mats.glass_blue, mats.glass_red, mats.glass_amber, mats.glass_blue]
+	for gx in 5:
+		for gy in 4:
+			if (gx * 4 + gy) % 5 == 3:
+				_queue_box(mats.dark, _bpos(8.9 + gx * 0.55, 1.35 + gy * 0.55, 7.88),
+					Vector3(0.48, 0.48, 0.04))
+			else:
+				_queue_box(glass_mats[(gx + gy) % 4],
+					_bpos(8.9 + gx * 0.55, 1.35 + gy * 0.55, 7.88), Vector3(0.48, 0.48, 0.04))
+	_queue_box(mats.trim, _bpos(10, 3.32, 7.86), Vector3(3.0, 0.09, 0.08))
+	_queue_box(mats.trim, _bpos(10, 1.02, 7.86), Vector3(3.0, 0.09, 0.08))
+	_queue_box(mats.trim, _bpos(8.58, 2.17, 7.86), Vector3(0.09, 2.4, 0.08))
+	_queue_box(mats.trim, _bpos(11.42, 2.17, 7.86), Vector3(0.09, 2.4, 0.08))
+	for k in 4:  # velas apagadas no altar
+		_queue_cyl(mats.paper, Transform3D(Basis.from_scale(Vector3(0.035, 0.22, 0.035)),
+			_bpos(9.3 + k * 0.45, 1.28, 7.15)))
+
+func _build_quarto33() -> void:
+	# cela: grades na parede leste, cama com correias, riscos na parede
+	for k in 9:
+		_queue_cyl(mats.rust, Transform3D(Basis.from_scale(Vector3(0.025, 2.6, 0.025)),
+			_bpos(19.55, 1.3, -7.2 + k * 0.55)))
+	_queue_cyl_between(mats.rust, _bpos(19.55, 2.55, -7.4), _bpos(19.55, 2.55, -2.9), 0.03)
+	_gurney(_bpos(16.8, 0, -6.6), 0.05)
+	_cabinet(_bpos(15.2, 0, -7.5), 0.0)
+	_queue_box(mats.dark, _bpos(17.6, 0.012, -4.6), Vector3(0.52, 0.024, 0.52))  # ralo
+	for k in 14:  # riscos de contagem na parede (sem texto: só marcas)
+		_queue_box_basis(mats.dark, _bpos(14.35, 1.5 - (k / 7) * 0.35, -6.4 + (k % 7) * 0.16),
+			Vector3(0.02, 0.24, 0.03), Basis(Vector3.RIGHT, rng.randf_range(-0.15, 0.15)))
+	_sign("33", _bpos(16.8, 2.5, -7.84), 0.0, Color(0.75, 0.3, 0.25), 0.8)
+	_locker(_bpos(14.6, 0, -2.75), 0.0)
+
+func _build_escada() -> void:
+	# escada de serviço subindo pra leste, portão no topo (chave do diretor)
+	for k in 8:
+		_queue_box(mats.metal, _bpos(15.2 + k * 0.52, 0.14 + k * 0.24, 5.0),
+			Vector3(0.55, 0.28 + k * 0.24, 2.2), 0.0, true)
+		_collide(_bpos(15.2 + k * 0.52, (0.28 + k * 0.24) / 2, 5.0),
+			Vector3(0.55, 0.28 + k * 0.24, 2.2))
+	_queue_cyl_between(mats.rust, _bpos(14.9, 1.0, 3.95), _bpos(19.2, 2.9, 3.95), 0.035)
+	_queue_cyl_between(mats.rust, _bpos(14.9, 1.0, 6.05), _bpos(19.2, 2.9, 6.05), 0.035)
+	# portão de grades no topo + placa de saída
+	for k in 7:
+		_queue_cyl(mats.metal, Transform3D(Basis.from_scale(Vector3(0.025, 2.2, 0.025)),
+			_bpos(19.45, 2.6, 4.05 + k * 0.32)))
+	_queue_box(mats.exit_green, _bpos(19.8, 3.15, 5.0), Vector3(0.05, 0.16, 0.9))
+	_locker(_bpos(14.6, 0, 2.75), PI)
+
+func _build_flooded() -> void:
+	# água no trecho leste do corredor (x 10.5..20): plano translúcido
+	water_mesh = box(self, _bpos(15.25, 0.14, 0), Vector3(9.5, 0.28, 3.9),
+		mats.water, false, false)
+	water_mesh.name = "FloodWater"
+	# entulho/grade caída barrando a parte funda até drenar
+	for k in 8:
+		_queue_cyl(mats.rust, Transform3D(
+			Basis.from_euler(Vector3(0, 0, rng.randf_range(-0.12, 0.12))) *
+			Basis.from_scale(Vector3(0.03, 1.9, 0.03)),
+			_bpos(13.8, 0.95, -1.75 + k * 0.5)))
+	_queue_box_basis(mats.metal, _bpos(13.8, 0.5, 0.9), Vector3(0.5, 1.0, 1.6),
+		Basis.from_euler(Vector3(0.2, 0.15, 0.35)))
+	flood_gate_body = _collide(_bpos(13.8, 1.0, 0), Vector3(0.45, 2.0, 4.0))
+	flood_gate_body.name = "FloodGate"
+	for i in 8:  # caixas boiando/tombadas na água rasa
+		_queue_box_basis(mats.wood, _bpos(rng.randf_range(10.8, 13.2), 0.22,
+			rng.randf_range(-1.5, 1.5)), Vector3(0.45, 0.3, 0.45),
+			Basis.from_euler(Vector3(rng.randf_range(-0.4, 0.4), rng.randf() * TAU, 0.2)))
+
+func set_drained(on: bool) -> void:
+	drained = on
+	if water_mesh:
+		water_mesh.position.y = 0.02 if on else 0.14
+		water_mesh.scale.y = 0.25 if on else 1.0
+	if flood_gate_body:
+		flood_gate_body.collision_layer = 0 if on else 1
+		flood_gate_body.collision_mask = 0 if on else 1
+	if placed_musicbox:
+		placed_musicbox.visible = false
+
+func show_placed_musicbox() -> void:
+	if placed_musicbox == null:
+		placed_musicbox = box(self, _bpos(16.8, 1.02, -6.6),
+			Vector3(0.34, 0.16, 0.26), mats.wood, false, false)
+	placed_musicbox.visible = true
+
+func _build_basement_items() -> void:
+	var bat_build := func(g: Node3D) -> void:
+		cyl(g, Vector3.ZERO, 0.05, 0.22, mats.battery)
+		cyl(g, Vector3(0, 0.13, 0), 0.025, 0.04, mats.metal)
+	_item("bat8", "battery", _bpos(-6.5, 1.0, 7.35), "Pegar pilha", bat_build)
+	_item("bat9", "battery", _bpos(10, 1.35, 7.2), "Pegar pilha", bat_build)
+	_item("bat10", "battery", _bpos(-16, 0.75, -7.3), "Pegar pilha", bat_build)
+	# chaveiro vazio no Tratamento (decisão: chave foi levada pro Quarto 33)
+	var ring_build := func(g: Node3D) -> void:
+		cyl(g, Vector3.ZERO, 0.11, 0.025, mats.key_glow, Vector3(PI / 2, 0, 0))
+		for k in 3:
+			box(g, Vector3(-0.06 + k * 0.06, -0.13, 0), Vector3(0.025, 0.12, 0.02),
+				mats.metal, false, false)
+	_item("keyring", "keyring", _bpos(-13.2, 1.02, 7.3), "Chaveiro", ring_build)
+	interactables.append({"id": "pump", "kind": "pump", "node": null,
+		"pos": _bpos(5.2, 1.2, 2.7), "label": "Religar a bomba", "taken": false})
+	# Quarto 33: caixinha original na cama + chave do diretor no criado-mudo
+	var box_build := func(g: Node3D) -> void:
+		box(g, Vector3.ZERO, Vector3(0.34, 0.16, 0.26), mats.wood, false, false)
+		box(g, Vector3(0, 0.11, 0), Vector3(0.36, 0.05, 0.28), mats.red_paint, false, false)
+		cyl(g, Vector3(0.22, 0, 0), 0.035, 0.1, mats.key_glow, Vector3(0, 0, PI / 2))
+	_item("musicbox2", "musicbox2", _bpos(16.8, 1.05, -6.6),
+		"Pegar caixinha", box_build)
+	var dkey_build := func(g: Node3D) -> void:
+		cyl(g, Vector3(-0.16, 0, 0), 0.11, 0.035, mats.key_glow, Vector3(PI / 2, 0, 0))
+		box(g, Vector3(0.06, 0, 0), Vector3(0.36, 0.055, 0.035), mats.key_glow, false, false)
+		box(g, Vector3(0.19, -0.07, 0), Vector3(0.06, 0.12, 0.035), mats.key_glow, false, false)
+	_item("director_key", "director_key", _bpos(15.2, 0.85, -7.5),
+		"Chave do diretor", dkey_build)
+	interactables.append({"id": "bed33", "kind": "bed33", "node": null,
+		"pos": _bpos(16.8, 0.95, -6.0), "label": "Cama do 33", "taken": false})
+	interactables.append({"id": "stairs", "kind": "stairs", "node": null,
+		"pos": _bpos(18.9, 2.2, 5.0), "label": "Subir a escada", "taken": false})
+	_locker(_bpos(-9, 0, 1.63), PI)
+	_locker(_bpos(6, 0, -1.63), 0.0)

@@ -211,15 +211,16 @@ func apresentacao_monstro() -> void:
 	_sfx("sting", -2.0)
 	await _shot(Vector3(10.1, 1.55, -0.85), Vector3(10.75, 1.6, -0.65),
 		Vector3(14.5, 1.45, 0), Vector3(14.5, 1.62, 0), 3.6,
-		"Alto demais. Magro demais. De jaleco rasgado — olhando para você.",
+		"Alto demais. Magro demais. Ele ouviu a sua lanterna.",
 		{"fov": Vector2(56, 51)})
 	# ele avança devagar enquanto a câmera recua em arco: cresce no quadro
 	# sem estourar o enquadramento nem cortar a cabeça
 	monster.scripted_walk_to(Vector3(12.8, 0, 0), 0.6)
-	_sfx("breath", -4.0)
+	_sfx("hum_err", -4.0)
+	player.flicker_timer = 2.0
 	await _shot(Vector3(10.75, 1.6, -0.65), Vector3(10.2, 1.6, 0.7),
 		Vector3(14.3, 1.6, 0), Vector3(12.8, 1.7, 0), 3.4,
-		"Ele só se move quando você não olha. Nunca vire as costas.",
+		"Ele caça por luz e som. Apague, agache, fique quieto.",
 		{"fov": Vector2(51, 56)})
 	monster.stop()
 	hud.fade(1.0, 0.45)
@@ -399,3 +400,236 @@ func _close_doors() -> void:
 	tw.tween_method(func(v: float) -> void:
 		world.open_elevator(1.0 - v), 0.0, 1.0, 1.9)
 	tw.tween_callback(func() -> void: _sfx("locker", -2.0))
+
+# ---------------------------------------------------------------- v0.9
+# CAPÍTULO 2 — O Andar de Baixo (subsolo em BX+100). Câmera de cinema:
+# dolly lento, assunto iluminado, legenda curta. Pular executa marcos.
+const BX := 100.0
+
+func _bp(x: float, y: float, z: float) -> Vector3:
+	return Vector3(BX + x, y, z)
+
+func descida() -> void:
+	_begin()
+	monster.set_dormant()
+	world.open_elevator(1.0)
+	hud.set_fade(0.0)
+	_light(2.2, 52.0)
+	_fill(Vector3(21.6, 2.75, 0), 0.9, 4.0, Color(1.0, 0.92, 0.78))
+	_sfx("ding", -8.0)
+	await _shot(Vector3(22.4, 1.66, 0.4), Vector3(22.25, 1.62, 0.15),
+		Vector3(19.0, 1.45, 0), Vector3(19.6, 1.4, 0), 3.2,
+		"Você aperta o térreo. O elevador desce... e não para.",
+		{"shake": 0.01, "mid_at": 0.15, "mid": func() -> void: _close_doors()})
+	world.open_elevator(0.0)
+	_light(0.7, 55.0, Color(0.8, 0.85, 1.0))
+	_fill(Vector3(21.6, 2.6, 0), 0.25, 3.5, Color(0.7, 0.8, 1.0))
+	_sfx("musicbox", -6.0)
+	await _shot(Vector3(22.25, 1.62, 0.15), Vector3(22.45, 1.3, 0.45),
+		Vector3(20.05, 1.4, 0), Vector3(20.05, 1.7, 0), 3.6,
+		"A luz morre. E a caixinha de música toca sozinha.",
+		{"shake": 0.02})
+	hud.fade(1.0, 0.5)
+	await _wait(0.6)
+	# acorda no saguão do subsolo, de frente pras portas mortas
+	_light(2.0, 52.0, Color(0.9, 0.85, 0.8))
+	_fill(_bp(-17.0, 2.6, -5), 0.8, 7.0, Color(1.0, 0.5, 0.4))
+	hud.fade(0.0, 0.9)
+	_sfx("drip", -6.0)
+	await _shot(_bp(-16.2, 1.05, -5), _bp(-16.6, 1.55, -5),
+		_bp(-19.8, 1.3, -5), _bp(-19.8, 1.5, -5), 3.4,
+		"Um andar que não existe no painel. O subsolo de tratamento.")
+	await _shot(_bp(-16.6, 1.55, -5), _bp(-16.0, 1.6, -3.4),
+		_bp(-14.0, 1.3, -2.0), _bp(-8.0, 1.3, 0), 3.2,
+		"A única saída é a escada de serviço. Do outro lado do andar.",
+		{"fov": Vector2(58, 62)})
+	hud.fade(1.0, 0.45)
+	await _wait(0.5)
+	_end()
+
+func primeira_aparicao() -> void:
+	# tutorial da regra nova sem texto explicativo: ele passa ao fundo,
+	# a lanterna pisca, ele olha pra luz — e o cantarolar para.
+	_begin()
+	monster.stop()
+	monster.visible = true
+	monster.anim_suspended = false
+	monster.teleport(_bp(-1.0, 0, 0), -PI / 2)
+	monster.active = true
+	monster.state = monster.State.IDLE
+	hud.set_fade(0.0)
+	_light(2.6, 46.0)
+	_fill(_bp(-6.0, 2.7, 0), 0.6, 9.0, Color(1.0, 0.45, 0.35))
+	_sfx("hum", -10.0)
+	monster.scripted_walk_to(_bp(4.5, 0, 0), 0.85)
+	await _shot(_bp(-11.5, 1.6, -0.7), _bp(-10.8, 1.58, -0.4),
+		_bp(-1.0, 1.5, 0), _bp(2.5, 1.5, 0), 3.8,
+		"Ele passa ao fundo, cantarolando a música da caixinha.",
+		{"fov": Vector2(56, 52), "mid_at": 0.55, "mid": func() -> void:
+			player.flicker_timer = 2.5
+			_sfx("click", -8.0)})
+	monster.stop()
+	monster.teleport(_bp(4.5, 0, 0), PI / 2)  # vira pra luz da câmera
+	_sfx("hum_err", -4.0)
+	await _shot(_bp(-10.8, 1.58, -0.4), _bp(-10.4, 1.56, -0.2),
+		_bp(4.5, 1.6, 0), _bp(4.5, 1.7, 0), 3.6,
+		"A lanterna pisca. Ele olhou pra luz. O cantarolar parou.",
+		{"fov": Vector2(52, 50)})
+	monster.scripted_walk_to(_bp(9.0, 0, 0), 1.1)
+	_sfx("hum", -12.0)
+	await _shot(_bp(-10.4, 1.56, -0.2), _bp(-10.9, 1.6, 0.5),
+		_bp(5.5, 1.55, 0), _bp(8.5, 1.5, 0), 3.4,
+		"Apague. Agache. Fique quieto — e ouça ele se afastar.")
+	monster.stop()
+	hud.fade(1.0, 0.45)
+	await _wait(0.5)
+	_end()
+
+func bomba() -> void:
+	_begin()
+	monster.stop()
+	monster.visible = false
+	hud.set_fade(0.0)
+	_light(2.4, 50.0, Color(0.85, 0.92, 1.0))
+	_fill(_bp(4.2, 2.5, 4.2), 0.9, 6.0, Color(0.7, 0.85, 0.95))
+	_sfx("pump", -4.0)
+	await _shot(_bp(3.6, 1.5, 2.9), _bp(4.1, 1.42, 3.1),
+		_bp(5.2, 1.15, 3.2), _bp(5.2, 1.3, 3.2), 3.2,
+		"A bomba da lavanderia acorda tossindo ferrugem.",
+		{"mid_at": 0.4, "mid": func() -> void:
+			world.set_drained(true)
+			_sfx("drain", -4.0)})
+	world.set_drained(true)  # garantia mesmo pulando
+	_light(2.5, 50.0)
+	_fill(_bp(12.0, 2.7, 0), 0.7, 8.0, Color(1.0, 0.5, 0.4))
+	await _shot(_bp(10.6, 1.6, -0.8), _bp(11.6, 1.55, -0.4),
+		_bp(15.5, 0.5, 0), _bp(17.0, 0.9, -1.0), 3.6,
+		"O corredor drena. O caminho pro Quarto 33 está aberto.",
+		{"fov": Vector2(58, 54)})
+	hud.fade(1.0, 0.45)
+	await _wait(0.5)
+	_end()
+
+func flashback_tratamento() -> void:
+	_begin()
+	monster.stop()
+	monster.visible = true
+	monster.anim_suspended = false
+	monster.teleport(_bp(-17.8, 0, 6.6), 0.0)
+	monster.active = true
+	monster.state = monster.State.IDLE
+	hud.set_fade(1.0)
+	hud.fade(0.0, 0.8)
+	_light(2.3, 50.0, Color(0.82, 0.9, 1.0))
+	_fill(_bp(-17.8, 2.8, 5.4), 1.1, 6.0, Color(0.75, 0.9, 0.85))
+	_sfx("shock", -16.0)
+	await _shot(_bp(-15.6, 1.6, 3.6), _bp(-16.1, 1.58, 4.1),
+		_bp(-17.8, 1.1, 5.6), _bp(-17.8, 1.35, 6.2), 3.8,
+		"Flashback. Aqui, o Paciente 33 era só um homem com medo.")
+	_sfx("hum", -5.0)
+	await _shot(_bp(-16.1, 1.58, 4.1), _bp(-16.5, 1.62, 4.6),
+		_bp(-17.8, 1.6, 6.6), _bp(-17.8, 1.75, 6.6), 3.8,
+		"Ele cantava a música da caixinha pra aguentar o tratamento.",
+		{"fov": Vector2(56, 51)})
+	_sfx("shock", -8.0)
+	await _shot(_bp(-16.5, 1.62, 4.6), _bp(-16.35, 1.6, 4.35),
+		_bp(-17.8, 1.75, 6.6), _bp(-18.6, 1.2, 5.2), 3.4,
+		"Um dia, ele parou de cantar. E ninguém mais entrou aqui.")
+	monster.stop()
+	hud.fade(1.0, 0.5)
+	await _wait(0.55)
+	_end()
+
+func quarto33() -> void:
+	# susto em 4 tempos: silêncio, melodia, respiração atrás, corte
+	_begin()
+	monster.stop()
+	monster.visible = false
+	hud.set_fade(0.0)
+	audio.set_tension(0.0)
+	_light(1.9, 50.0, Color(0.92, 0.85, 0.8))
+	_fill(_bp(16.8, 2.5, -5.2), 0.7, 6.0, Color(1.0, 0.65, 0.5))
+	cam.global_position = _bp(15.0, 1.6, -3.4)
+	cam.look_at(_bp(16.8, 0.95, -6.6), Vector3.UP)
+	await _wait(1.1)  # 1: silêncio calculado
+	await _shot(_bp(15.0, 1.6, -3.4), _bp(15.6, 1.55, -4.2),
+		_bp(16.8, 0.95, -6.6), _bp(16.8, 1.0, -6.6), 3.2,
+		"A cela dele. A cama com correias. A caixinha original.")
+	_sfx("musicbox", -5.0)  # 2: melodia
+	await _shot(_bp(15.6, 1.55, -4.2), _bp(16.0, 1.45, -5.0),
+		_bp(16.8, 1.0, -6.6), _bp(16.8, 1.05, -6.6), 3.4,
+		"Ela ainda toca. Como se ele tivesse acabado de dar corda.",
+		{"fov": Vector2(56, 51)})
+	_sfx("breath", -2.0)  # 3: respiração atrás
+	monster.visible = true
+	monster.anim_suspended = false
+	monster.teleport(_bp(17.0, 0, -2.9), 0.0)
+	monster.active = true
+	monster.state = monster.State.IDLE
+	await _shot(_bp(16.0, 1.45, -5.0), _bp(16.1, 1.5, -5.15),
+		_bp(16.8, 1.05, -6.6), _bp(17.0, 1.6, -2.9), 2.6,
+		"Respiração. Atrás de você.", {"shake": 0.012})
+	_sfx("sting", -3.0)  # 4: corte
+	hud.fade(1.0, 0.18)
+	await _wait(0.45)
+	hud.fade(0.0, 0.4)
+	await _shot(_bp(15.2, 1.6, -4.6), _bp(15.0, 1.58, -4.3),
+		_bp(17.0, 1.6, -2.9), _bp(17.0, 1.7, -2.9), 3.2,
+		"Ele sabe que você entrou no quarto dele. Pegue a chave e saia.",
+		{"fov": Vector2(55, 52)})
+	monster.stop()
+	hud.fade(1.0, 0.45)
+	await _wait(0.5)
+	_end()
+
+func final_fuga() -> void:
+	_begin()
+	monster.stop()
+	monster.visible = true
+	monster.anim_suspended = false
+	monster.teleport(_bp(15.4, 0, 5.0), -PI / 2)
+	monster.active = true
+	monster.state = monster.State.IDLE
+	hud.set_fade(0.0)
+	_light(2.4, 50.0)
+	_fill(_bp(18.0, 3.0, 5.0), 0.9, 7.0, Color(0.8, 0.95, 0.85))
+	_sfx("door", -5.0)
+	await _shot(_bp(18.6, 2.5, 5.0), _bp(19.2, 2.75, 5.0),
+		_bp(15.4, 1.4, 5.0), _bp(15.4, 1.6, 5.0), 3.6,
+		"A chave gira. Você sobe sem olhar pra trás.")
+	_sfx("hum", -7.0)
+	await _shot(_bp(19.2, 2.75, 5.0), _bp(19.45, 2.9, 5.2),
+		_bp(16.5, 1.2, 5.0), _bp(15.4, 1.5, 5.0), 3.6,
+		"Lá embaixo, a melodia começa a subir a escada atrás de você.",
+		{"fov": Vector2(56, 52)})
+	hud.fade(1.0, 0.6)
+	await _wait(0.65)
+	_end()
+
+func final_libertacao() -> void:
+	_begin()
+	monster.stop()
+	monster.visible = true
+	monster.anim_suspended = false
+	world.show_placed_musicbox()
+	monster.teleport(_bp(18.3, 0, -5.6), PI / 2)
+	monster.active = true
+	monster.state = monster.State.IDLE
+	hud.set_fade(0.0)
+	_light(2.0, 50.0, Color(0.92, 0.88, 0.82))
+	_fill(_bp(16.8, 2.5, -5.4), 0.8, 6.0, Color(1.0, 0.8, 0.65))
+	_sfx("musicbox", -6.0)
+	await _shot(_bp(15.2, 1.55, -4.4), _bp(15.7, 1.5, -4.9),
+		_bp(16.8, 1.0, -6.6), _bp(17.4, 1.3, -6.2), 3.8,
+		"A caixinha toca na cama dele. Ele escuta. E não vem.")
+	await _shot(_bp(18.6, 2.5, 5.0), _bp(19.2, 2.75, 5.0),
+		_bp(15.5, 1.2, 5.0), _bp(19.6, 2.2, 5.0), 3.6,
+		"Você sobe em silêncio. Pela primeira vez, silêncio de verdade.")
+	_light(1.8, 48.0)
+	await _shot(_bp(19.2, 2.75, 5.0), _bp(19.45, 2.85, 4.8),
+		_bp(19.8, 2.0, 3.95), _bp(19.8, 2.0, 3.95), 3.6,
+		"Na parede da escada, um nome riscado. É o seu.",
+		{"fov": Vector2(54, 50)})
+	hud.fade(1.0, 0.6)
+	await _wait(0.65)
+	_end()

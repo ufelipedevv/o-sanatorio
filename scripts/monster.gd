@@ -6,14 +6,18 @@ extends CharacterBody3D
 ## Demon e Meshy ficaram guardados em assets/modelos/reserva/.
 ## Animação procedural por código continua como camada de peso/tremor e
 ## (delta time + interpolação) e IA clássica do jogo:
-## congela encarado com luz, corre quando não é olhado, ouve corrida.
+## v0.9 MECÂNICA NOVA (pedido do Felipe: olhar NÃO congela mais):
+## ele caça por LUZ e SOM. Lanterna acesa chama de longe, correr chama,
+## escuro + devagar/agachado + quebrar a visão faz ele perder o rastro.
+## Patrula cantarolando; suspeita = para e erra a nota; caça = SILÊNCIO
+## (só respiração/passo); busca = cantarolar volta e ele se afasta.
 
 signal caught_player
 
 const MODEL_PATH := "res://assets/modelos/monstro-esqueleto.glb"
 const HEIGHT := 2.25
 
-enum State { IDLE, PATROL, HUNT, FROZEN, SEARCH, SCRIPTED, JUMPSCARE }
+enum State { IDLE, PATROL, HUNT, FROZEN, SEARCH, SCRIPTED, JUMPSCARE, SUSPECT }
 var state: State = State.IDLE
 var active := false
 var world: Node = null
@@ -56,6 +60,10 @@ var stuck_anchor := Vector3.ZERO
 var detour_timer := 0.0
 var detour_side := 1.0
 var stuck_count := 0
+var suspicion := 0.0  # 0 calmo .. 1 caça (luz/som alimentam, escuro drena)
+var stimulus_pos := Vector3.ZERO
+var hum_timer := 3.0
+var lose_timer := 0.0  # tempo sem estímulo na caça antes de desistir
 
 func _ready() -> void:
 	# v0.8.3: monstro na camada 2, colidindo só com o cenário (camada 1):
@@ -187,6 +195,8 @@ func start_patrol() -> void:
 	visible = true
 	active = true
 	state = State.PATROL
+	suspicion = 0.0
+	lose_timer = 0.0
 	stuck_timer = 0.0
 	stuck_anchor = global_position
 	_pick_patrol_target()
@@ -211,40 +221,58 @@ func scripted_walk_to(pos: Vector3, speed: float) -> void:
 	active = true
 
 func hear_noise(pos: Vector3, level: float) -> void:
-	if not introduced or not active or state in [State.FROZEN, State.SCRIPTED, State.JUMPSCARE]:
+	if not introduced or not active or state in [State.SCRIPTED, State.JUMPSCARE]:
 		return
 	var dist := global_position.distance_to(pos)
-	# correndo: ouve até ~13m (não 20) e com erro que cresce com a
-	# distância — ele vai pra REGIÃO do barulho, não pra posição exata
-	# através das paredes. Andando: só de perto.
-	var heard := (level >= 0.9 and dist < 13.0) or (level >= 0.4 and dist < 6.5)
+	# ruído com alcance e erro: correr ouve longe, agachado quase nada.
+	# Ele vai pra REGIÃO do barulho, nunca pra posição exata (sem telepatia).
+	var heard := (level >= 0.9 and dist < 14.0) or (level >= 0.4 and dist < 6.5) \
+		or (level >= 0.1 and dist < 2.6)
 	if not heard:
 		return
 	if dist < 5.0:
 		heard_close_timer = 2.5
 	var err := clampf((dist - 3.0) * 0.38, 0.0, 3.6)
 	var approx := pos + Vector3(rng.randf_range(-err, err), 0, rng.randf_range(-err, err))
-	approx.x = clampf(approx.x, -19.3, 19.3)
+	var bx := 100.0 if global_position.x > 50.0 else 0.0
+	approx.x = clampf(approx.x, bx - 19.3, bx + 19.3)
 	approx.z = clampf(approx.z, -7.3, 7.3)
+	stimulus_pos = approx
 	last_seen = approx
 	has_last_seen = true
-	if level >= 0.9 and dist < 6.0:
-		state = State.HUNT  # corrida colada nele: aí sim persegue
-	else:
-		state = State.SEARCH
-		search_timer = 5.0
+	if level >= 0.9 and dist < 7.0:
+		_enter_hunt()
+	elif state != State.HUNT:
+		suspicion = maxf(suspicion, 0.55)
+		_enter_suspect()
 	repath_timer = 0.0
+
+func _enter_suspect() -> void:
+	if state != State.SUSPECT and state != State.HUNT:
+		state = State.SUSPECT
+		search_timer = 2.6
+		if audio:  # erra a nota: o cantarolar quebra = ele percebeu algo
+			audio.play_at("hum_err", global_position + Vector3(0, 1.8, 0), -6.0)
+
+func _enter_hunt() -> void:
+	if state != State.HUNT:
+		state = State.HUNT
+		lose_timer = 0.0
+		if audio:  # silêncio calculado: o cantarolar CORTA na caça
+			audio.play_at("sting", global_position + Vector3(0, 1.8, 0), -14.0)
+	suspicion = 1.0
 
 func _pick_patrol_target() -> void:
 	if world == null:
 		return
-	var nodes: Array = world.nav_nodes
+	var nodes: Array = world.nav_nodes.filter(
+		func(n): return (n.x > 50.0) == (global_position.x > 50.0))
 	target_pos = nodes[rng.randi() % nodes.size()]
 	path = world.find_path(global_position, target_pos)
 
 func _player_visible() -> Dictionary:
 	# retorna {seen, stared, dist}
-	var result := {"seen": false, "stared": false, "dist": 999.0}
+	var result := {"seen": false, "stared": false, "dist": 999.0, "los": false, "lit": false}
 	if player == null:
 		return result
 	var eye: Vector3 = player.eye_pos()
@@ -263,13 +291,17 @@ func _player_visible() -> Dictionary:
 	var hit := space.intersect_ray(query)
 	var los := hit.is_empty()
 	# jogador encarando o monstro com a lanterna acesa
+	# v0.9: encarar com a lanterna NÃO congela — é o estímulo mais forte.
+	# "stared" agora só alimenta suspeita/caça e o piscar da lanterna.
 	var lit_range: float = player.flashlight_range() if player.has_method("flashlight_range") else 18.0
-	if los and dot > 0.86 and dist < lit_range and player.is_lit():
+	if los and dot > 0.7 and dist < lit_range and player.is_lit():
 		result.stared = true
-	# monstro percebe o jogador: perto, ou lanterna acesa em direção a ele, ou muito perto no escuro
-	var detect_range := 15.0 if player.is_lit() else 4.5
-	if player.crouching and not player.is_lit():
-		detect_range = 2.6
+	result.los = los
+	result.lit = player.is_lit()
+	# detecção direta: luz acesa entrega de longe; escuro+agachado esconde
+	var detect_range := 15.0 if player.is_lit() else 4.0
+	if player.crouching:
+		detect_range = 9.0 if player.is_lit() else 2.3
 	var facing := -global_transform.basis.z
 	var to_player := (eye - chest).normalized()
 	var in_fov := facing.dot(to_player) > 0.15 or dist < 3.2
@@ -289,49 +321,86 @@ func _physics_process(delta: float) -> void:
 	var desired_speed := 0.0
 	var move_dir := Vector3.ZERO
 	if active:
+		# --- estímulo de luz: lanterna acesa com linha de visão alimenta
+		# a suspeita (de longe ele só SUSPEITA; perto vira caça). Apagada,
+		# a suspeita drena: escuro + quieto = ele perde o rastro.
+		if introduced and state in [State.PATROL, State.SUSPECT, State.SEARCH, State.HUNT]:
+			if vis.lit and vis.los and vis.dist < 22.0 and not player.hidden:
+				var rate := lerpf(1.5, 0.22, clampf(vis.dist / 22.0, 0.0, 1.0))
+				if vis.stared:
+					rate *= 1.7  # luz na cara dele: ele vem pra luz
+				suspicion = minf(1.0, suspicion + rate * delta)
+				stimulus_pos = player.global_position
+				last_seen = player.global_position
+				has_last_seen = true
+				lose_timer = 0.0
+			else:
+				suspicion = maxf(0.0, suspicion - delta * 0.16)
+			if suspicion >= 1.0 and state != State.HUNT:
+				_enter_hunt()
+			elif suspicion > 0.35 and state == State.PATROL:
+				_enter_suspect()  # SEARCH pos-caca nao volta pra suspeita
 		match state:
 			State.PATROL:
 				desired_speed = 1.35
 				if vis.seen:
-					state = State.HUNT
+					_enter_hunt()
 					repath_timer = 0.0
 				elif detour_timer <= 0.0 and (path.is_empty() or global_position.distance_to(target_pos) < 0.9):
 					_pick_patrol_target()
-			State.HUNT:
-				if vis.stared:
-					state = State.FROZEN
-				else:
-					desired_speed = 3.9 if vis.seen else 3.3  # pega quem anda de costas; correndo (5.2) ainda escapa
-					if vis.seen:
-						last_seen = player.global_position
-						has_last_seen = true
-						search_timer = 6.0
-					repath_timer -= delta
-					if repath_timer <= 0.0 and has_last_seen and detour_timer <= 0.0:
-						repath_timer = 0.45
-						path = world.find_path(global_position, last_seen)
-					if not vis.seen:
-						search_timer -= delta
-						if search_timer <= 0.0 or (has_last_seen and global_position.distance_to(last_seen) < 1.0):
-							state = State.SEARCH
-							search_timer = 5.0
-							_pick_patrol_target()
-			State.FROZEN:
+			State.SUSPECT:
+				# para, vira a cabeça pro estímulo, fareja o ar. Se o
+				# estímulo some (luz apagou, quieto), desiste e patrulha.
 				desired_speed = 0.0
-				if not vis.stared:
-					state = State.HUNT
-					desired_speed = 4.3  # dispara quando viram as costas
+				path.clear()
+				if vis.seen:
+					_enter_hunt()
 					repath_timer = 0.0
+				elif suspicion > 0.75:
+					desired_speed = 1.6  # avança devagar pra fonte
+					path = world.find_path(global_position, stimulus_pos)
+					if global_position.distance_to(stimulus_pos) < 1.4:
+						suspicion = 0.4
+						state = State.SEARCH
+						search_timer = 5.0
+						_pick_patrol_target()
+				else:
+					search_timer -= delta
+					if search_timer <= 0.0 and suspicion <= 0.35:
+						suspicion = 0.0
+						state = State.PATROL
+						_pick_patrol_target()
+			State.HUNT:
+				# caça em silêncio: sem cantarolar, só passo/respiração.
+				# Quebrou a visão + escuro + quieto por ~4s = perde o rastro.
+				desired_speed = 3.85 if vis.seen else 3.25
+				if vis.seen or (vis.lit and vis.los and vis.dist < 18.0):
+					last_seen = player.global_position
+					has_last_seen = true
+					lose_timer = 0.0
+				else:
+					lose_timer += delta
+				repath_timer -= delta
+				if repath_timer <= 0.0 and has_last_seen and detour_timer <= 0.0:
+					repath_timer = 0.45
+					path = world.find_path(global_position, last_seen)
+				if lose_timer > 4.0 or (not vis.seen and has_last_seen \
+						and global_position.distance_to(last_seen) < 1.0 and lose_timer > 1.2):
+					suspicion = 0.45
+					state = State.SEARCH
+					search_timer = 6.0
+					_pick_patrol_target()
 			State.SEARCH:
 				desired_speed = 1.9
 				if vis.seen:
-					state = State.HUNT
+					_enter_hunt()
 					repath_timer = 0.0
 				else:
 					search_timer -= delta
 					if detour_timer <= 0.0 and (path.is_empty() or global_position.distance_to(target_pos) < 0.9):
 						_pick_patrol_target()
 					if search_timer <= 0.0:
+						suspicion = 0.0
 						state = State.PATROL
 			State.SCRIPTED:
 				desired_speed = scripted_speed
@@ -352,7 +421,7 @@ func _physics_process(delta: float) -> void:
 		# captura: nunca antes da apresentação; em patrulha/busca só se
 		# ele viu o jogador ou ouviu o barulho de perto (não encostou cego)
 		var can_capture: bool = introduced and not player.hidden and grace_timer <= 0.0 and \
-			(state == State.HUNT or ((state == State.PATROL or state == State.SEARCH) \
+			(state == State.HUNT or ((state == State.PATROL or state == State.SEARCH or state == State.SUSPECT) \
 				and (bool(vis.seen) or heard_close_timer > 0.0)))
 		if can_capture:
 			if global_position.distance_to(player.global_position) < 1.25:
@@ -370,6 +439,10 @@ func _physics_process(delta: float) -> void:
 	var want_yaw := facing_yaw
 	if move_dir.length() > 0.05 and speed_smooth > 0.15:
 		want_yaw = atan2(-move_dir.x, -move_dir.z)
+	elif state == State.SUSPECT:
+		var d2: Vector3 = stimulus_pos - global_position
+		if d2.length() > 0.3:
+			want_yaw = atan2(-d2.x, -d2.z)
 	elif state == State.FROZEN and player:
 		var d: Vector3 = player.global_position - global_position
 		want_yaw = atan2(-d.x, -d.z)
@@ -403,7 +476,8 @@ func _check_stuck(delta: float, desired_speed: float, move_dir: Vector3) -> void
 		(to_goal.normalized() if to_goal.length() > 0.05 else -global_transform.basis.z)
 	var side := Vector3(-fwd.z, 0, fwd.x) * detour_side
 	var waypoint := global_position + side * 1.7 + fwd * 0.5
-	waypoint.x = clampf(waypoint.x, -19.3, 19.3)
+	var bx2 := 100.0 if global_position.x > 50.0 else 0.0
+	waypoint.x = clampf(waypoint.x, bx2 - 19.3, bx2 + 19.3)
 	waypoint.z = clampf(waypoint.z, -7.3, 7.3)
 	waypoint.y = 0.0
 	if stuck_count >= 3 and world:
@@ -435,9 +509,9 @@ func _play_rigged_anim() -> void:
 		State.JUMPSCARE:
 			want = "ZombieSwipe"
 			want_speed = 1.7
-		State.FROZEN:
+		State.SUSPECT:
 			want = "ZombieWalk"
-			want_speed = 0.1  # quase parado, tremor vem da camada procedural
+			want_speed = 0.1  # parado farejando, tremor da camada procedural
 		State.HUNT:
 			if speed_smooth > 2.0:
 				want = "ZombieRun"
@@ -478,7 +552,7 @@ func _animate(delta: float, vis: Dictionary) -> void:
 		step_index = new_step
 		if audio and speed_smooth > 0.35 and active:
 			audio.monster_step(global_position, state == State.HUNT, speed_ratio)
-	frozen_blend = lerpf(frozen_blend, 1.0 if state == State.FROZEN else 0.0,
+	frozen_blend = lerpf(frozen_blend, 1.0 if state == State.SUSPECT else 0.0,
 		1.0 - exp(-6.0 * delta))
 	# respiração: lenta na patrulha, rápida/funda na caça, presa no congelado
 	var breath_rate := 1.15
@@ -486,7 +560,7 @@ func _animate(delta: float, vis: Dictionary) -> void:
 	if state == State.HUNT:
 		breath_rate = 2.6
 		breath_depth = 1.7
-	elif state == State.FROZEN:
+	elif state == State.SUSPECT:
 		breath_rate = 0.7
 		breath_depth = 0.45
 	var breath := sin(t * breath_rate) * breath_depth
@@ -511,7 +585,7 @@ func _animate(delta: float, vis: Dictionary) -> void:
 	model_root.position.x = lateral + sin(t * 39.0) * 0.008 * tremor + sin(t * 27.0) * 0.006 * tremor
 	# cabeça/corpo seguem o jogador suavemente (offset de yaw limitado)
 	var want_head := 0.0
-	if player and state in [State.FROZEN, State.HUNT, State.SEARCH]:
+	if player and state in [State.SUSPECT, State.HUNT, State.SEARCH]:
 		var d: Vector3 = player.global_position - global_position
 		var to_player_yaw := atan2(-d.x, -d.z)
 		want_head = clampf(angle_difference(facing_yaw, to_player_yaw), -0.38, 0.38)
@@ -519,7 +593,7 @@ func _animate(delta: float, vis: Dictionary) -> void:
 			want_head *= 0.5
 	head_yaw = lerpf(head_yaw, want_head, 1.0 - exp(-3.5 * delta))
 	model_root.rotation.y = head_yaw + sin(anim_phase) * 0.05 * speed_ratio + sin(t * 31.0) * 0.02 * tremor
-	if player and state == State.FROZEN:
+	if player and state == State.SUSPECT:
 		var dy := clampf((player.eye_pos().y - (HEIGHT - 0.25)) * 0.12, -0.12, 0.12)
 		model_root.rotation.x += dy * frozen_blend
 	# shader do jaleco: ondula mais correndo, quase para congelado
@@ -542,6 +616,11 @@ func _animate(delta: float, vis: Dictionary) -> void:
 		var dist := global_position.distance_to(player.global_position)
 		if breath_timer <= 0.0:
 			breath_timer = 1.5 if state == State.HUNT else (2.4 if state == State.FROZEN else 2.9)
+			if dist < 20.0 and state in [State.PATROL, State.SEARCH]:
+				hum_timer -= 2.9
+				if hum_timer <= 0.0:
+					hum_timer = rng.randf_range(6.0, 9.0)
+					audio.play_at("hum", global_position + Vector3(0, 1.8, 0), -8.0)
 			if dist < 17.0 and state != State.JUMPSCARE:
 				var intensity := 1.0 if state == State.HUNT else (0.75 if state == State.FROZEN else 0.55)
 				audio.monster_breath(global_position + Vector3(0, 1.8, 0), intensity)

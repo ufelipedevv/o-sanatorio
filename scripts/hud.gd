@@ -10,6 +10,7 @@ signal interact_pressed
 signal flashlight_pressed
 signal pause_changed(paused: bool)
 signal continue_save_pressed
+signal chapter2_pressed
 signal restart_pressed
 signal menu_pressed
 signal volume_changed(pct: float)
@@ -29,6 +30,7 @@ var fps_label: Label
 var crosshair: Label
 var vignette: ColorRect
 var fade_rect: ColorRect
+var post_rect: ColorRect  # v0.9: vinheta+grão de filme (leve, adaptativo)
 var fade_tween: Tween
 var menu_panel: Control
 var death_panel: Control
@@ -70,6 +72,7 @@ const BTN := 96.0
 func _ready() -> void:
 	layer = 10
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build_post()
 	_build_vignette()
 	_build_locker_overlay()
 	_build_game_hud()
@@ -86,6 +89,39 @@ func _ready() -> void:
 	# tela preta após o jumpscare — fade opaco cobria o "VOCÊ MORREU"
 	fade_rect.z_index = 5
 	add_child(fade_rect)
+
+func _build_post() -> void:
+	# Pós leve de cinema: vinheta suave + grão sutil + aberração mínima
+	# nas bordas. Um quad só; a qualidade adaptativa desliga nos degraus
+	# baixos (set_post) pra não custar FPS no moto g05.
+	post_rect = ColorRect.new()
+	post_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	post_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	post_rect.z_index = 1
+	var sh := Shader.new()
+	sh.code = """
+shader_type canvas_item;
+uniform sampler2D screen : hint_screen_texture, repeat_disable, filter_nearest;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void fragment() {
+	vec2 uv = UV;
+	vec2 d = uv - vec2(0.5);
+	float vig = smoothstep(0.95, 0.45, length(d) * 1.35);
+	vec3 col = texture(screen, uv).rgb;
+	col *= mix(0.72, 1.0, vig);
+	float grain = hash(uv * vec2(1920.0, 1080.0) + fract(TIME) * 7.0) - 0.5;
+	col += grain * 0.028 * (1.0 - vig * 0.5);
+	COLOR = vec4(col, 1.0);
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	post_rect.material = mat
+	add_child(post_rect)
+
+func set_post(on: bool) -> void:
+	if post_rect:
+		post_rect.visible = on
 
 func _label(text: String, size: int, color := Color(0.92, 0.92, 0.88)) -> Label:
 	var l := Label.new()
@@ -472,7 +508,7 @@ func _build_menu() -> void:
 	rule_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rule_wrap.add_child(rule)
 	box.add_child(rule_wrap)
-	var hint := _label("Olhe: ele para. Vire: ele corre.", 22, Color(0.91, 0.89, 0.82, 0.8))
+	var hint := _label("A luz chama ele. O silêncio esconde.", 22, Color(0.91, 0.89, 0.82, 0.8))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(hint)
 	var play := _button("Jogar", 36)
@@ -486,8 +522,13 @@ func _build_menu() -> void:
 		_entrar_tela_cheia_horizontal()
 		continue_save_pressed.emit())
 	box.add_child(continue_save_btn)
+	var cap2 := _button("Capítulo 2 — O Andar de Baixo", 24)
+	cap2.pressed.connect(func() -> void:
+		_entrar_tela_cheia_horizontal()
+		chapter2_pressed.emit())
+	box.add_child(cap2)
 	var how := _button("Como jogar", 26)
-	var how_text := _label("Celular: joystick anda, arrastar olha, MÃO interage.\nPC: WASD, mouse, E interage, F lanterna.\n3 fusíveis, painel, chave, elevador.", 20, Color(0.91, 0.89, 0.82, 0.75))
+	var how_text := _label("Celular: joystick anda, arrastar olha, MÃO interage. LUZ apaga a lanterna.\nPC: WASD, mouse, E interage, F lanterna, C agacha.\nEle caça por luz e som: apague, agache, fique quieto.\nSe ele parar de cantarolar... ele está caçando.", 20, Color(0.91, 0.89, 0.82, 0.75))
 	how_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	how_text.visible = false
 	how.pressed.connect(func() -> void: how_text.visible = not how_text.visible)
@@ -503,7 +544,7 @@ func _build_menu() -> void:
 		else:
 			_entrar_tela_cheia_horizontal())
 	box.add_child(fs)
-	var version := _label("v0.8.3", 20, Color(0.91, 0.89, 0.82, 0.55))
+	var version := _label("v0.9.0 — Capítulo 2", 20, Color(0.91, 0.89, 0.82, 0.55))
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(version)
 	box.add_theme_constant_override("separation", 10)
@@ -579,9 +620,11 @@ func _build_end() -> void:
 	var box := _panel()
 	end_panel = box.get_parent()
 	var t := _label("VOCÊ ESCAPOU", 68, Color(0.95, 0.93, 0.88))
+	t.name = "EndTitle"
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(t)
-	var s := _label("Capítulo 1 concluído.", 26)
+	var s := _label("Capítulo 2 concluído.", 26)
+	s.name = "EndSub"
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(s)
@@ -591,6 +634,20 @@ func _build_end() -> void:
 		_entrar_tela_cheia_horizontal()
 		play_pressed.emit())
 	box.add_child(b)
+	var m := _button("Menu", 28)
+	m.custom_minimum_size = Vector2(460, 60)
+	m.pressed.connect(func() -> void:
+		end_panel.visible = false
+		menu_pressed.emit())
+	box.add_child(m)
+
+func set_end_text(title: String, sub: String) -> void:
+	var t := end_panel.find_child("EndTitle", true, false) as Label
+	var s := end_panel.find_child("EndSub", true, false) as Label
+	if t:
+		t.text = title
+	if s:
+		s.text = sub
 
 # ---------------------------------------------------------------- API
 func show_menu(v: bool) -> void:

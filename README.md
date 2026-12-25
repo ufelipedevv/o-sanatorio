@@ -10,9 +10,18 @@ sem fork — agora a entrega é só web.
 - **Celular (horizontal):** joystick esquerdo anda, arrastar na direita olha,
   botões MÃO (interagir/esconder), CORRER, AGACHAR, LUZ (lanterna), pausa.
 - **PC:** WASD + mouse, Shift corre, C/Ctrl agacha, E interage, F lanterna, Esc pausa.
-- Ele congela quando você encara com a lanterna. Ele corre quando você vira as costas.
+- **Ele caça por luz e som** (v0.9, pedido do Felipe — olhar não congela
+  mais): lanterna acesa chama ele de longe, correr chama, apagar a
+  lanterna + agachar + ficar quieto faz ele perder o rastro. Ele patrulha
+  **cantarolando** a melodia da caixinha; se parar e errar a nota, percebeu
+  algo; se o cantarolar **parar**, ele está caçando. A lanterna pisca
+  quando ele está perto.
   Ache 3 fusíveis → religue o painel na Sala de Energia → pegue a chave na
-  Enfermaria → fuja pelo elevador. História só em cutscenes (com botão Pular).
+  Enfermaria → fuja pelo elevador... que erra o andar e desce pro
+  **Capítulo 2: O Andar de Baixo** (subsolo de tratamento: Tratamento,
+  Arquivo Morto, Lavanderia, Capela, Quarto 33, corredor alagado e escada
+  de serviço, com **dois finais** — fuga ou libertação). Dá pra começar
+  direto no capítulo 2 pelo menu. História só em cutscenes (com botão Pular).
 
 ## Equipe fixa do jogo (subagentes)
 | Papel | Responsabilidade |
@@ -214,6 +223,22 @@ O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
   em curva, placas de forro caídas, entulho inclinado, brinquedos
   tombados e ambiente dessaturado com névoa de profundidade.
   Tudo MultiMesh, nenhuma luz nova.
+- **v0.9.0** — **Capítulo 2: O Andar de Baixo** jogável de ponta a ponta
+  (subsolo completo: saguão, Tratamento com aparelho de choque, Arquivo
+  Morto, Lavanderia com bomba e vapor, Capela com vitral quebrado,
+  Quarto 33, corredor alagado que drena, escada de serviço; 7 cutscenes
+  novas; dois finais pela escolha jogável de deixar ou não a caixinha na
+  cama dele; botão Capítulo 2 no menu; save v2 com capítulo/ato, save do
+  cap.1 continua válido) + **mecânica nova pedida pelo Felipe**: olhar
+  NÃO congela mais — ele caça por luz e som (patrulha cantarolando,
+  suspeita erra a nota, caça em silêncio, busca e desiste se você quebrar
+  a visão no escuro quieto; lanterna pisca com ele perto) no jogo inteiro
+  + elevação visual/sonora: pós leve de cinema (vinheta/grão adaptativo),
+  escuro de verdade no subsolo com luz de emergência, cantarolar
+  posicional, goteira, passo molhado denunciando na água, menu pôster.
+  Decisão da chave: no Tratamento só o **chaveiro vazio** (a chave foi
+  levada pro Quarto 33, onde ela está). 8 luzes reais no subsolo,
+  geometria MultiMesh, nenhuma textura nova.
   *(build atual, versão visível no menu)*
 - **v1.0** — completa: modelo riggado quando o Felipe conseguir gerar,
   performance comprovada no moto g05

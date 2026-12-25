@@ -59,6 +59,15 @@ func _ready() -> void:
 	streams["monster_step_run"] = _make_monster_step(true)
 	streams["monster_breath"] = _make_monster_breath()
 	streams["ui"] = _make_tone_seq([880.0, 660.0], 0.07, 0.22)
+	# v0.9: cantarolar do Paciente 33 (melodia da caixinha, grave e
+	# desafinada, com vibrato de garganta) + nota errada da suspeita
+	streams["hum"] = _make_hum(false)
+	streams["hum_err"] = _make_hum(true)
+	streams["splash"] = _make_noise_burst(0.22, 700.0, 0.55)
+	streams["pump"] = _make_power()
+	streams["drain"] = _make_noise_burst(2.4, 500.0, 0.5)
+	streams["drip"] = _make_tone_seq([1400.0, 900.0], 0.09, 0.16)
+	streams["shock"] = _make_noise_burst(0.5, 3200.0, 0.35)
 	streams["menu_music"] = _make_menu_music()
 	streams["tension"] = _make_tension()
 	ambient_player.stream = streams["ambient"]
@@ -365,3 +374,21 @@ func _make_tension() -> AudioStreamWAV:
 		v += sin(TAU * arp * t) * 0.05 * exp(-lt * 7.0)
 		return v
 	return _wav(_pack(fn, 8.0), true)
+
+func _make_hum(err: bool) -> AudioStreamWAV:
+	# ele canta a melodia da caixinha pra si: senos graves com vibrato,
+	# cada nota escorrega um pouco (desafinado de propósito). Na suspeita
+	# a última nota quebra pra baixo — o sinal sonoro de "ele percebeu".
+	var notes := [329.6, 392.0, 523.3, 392.0, 440.0, 329.6]
+	if err:
+		notes = [329.6, 392.0, 311.0]
+	var each := 0.52
+	var fn := func(t: float, _u: float) -> float:
+		var idx := mini(int(t / each), notes.size() - 1)
+		var lt := t - idx * each
+		var f: float = notes[idx] * (1.0 + sin(TAU * 5.2 * t) * 0.012)
+		var env := sin(PI * clampf(lt / each, 0.0, 1.0))
+		var v := sin(TAU * f * t) + 0.35 * sin(TAU * f * 2.0 * t) \
+			+ 0.12 * sin(TAU * f * 3.01 * t)
+		return v * 0.30 * env
+	return _wav(_pack(fn, each * notes.size() + 0.2))

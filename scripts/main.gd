@@ -25,6 +25,17 @@ var cine_light: SpotLight3D
 var env: WorldEnvironment
 
 var act := 0
+var chapter := 1
+# capítulo 2
+var pump_done := false
+var has_director_key := false
+var has_musicbox2 := false
+var liberacao := false
+var keyring_seen := false
+var appearance_done := false
+var flashback2_done := false
+var quarto33_done := false
+var drip_timer := 4.0
 var fuses := 0
 var fuses_inserted := 0
 var has_key := false
@@ -77,7 +88,12 @@ func _ready() -> void:
 	monster.setup(world, player, audio)
 	monster.caught_player.connect(_on_caught)
 	player.stepped.connect(func(running: bool) -> void:
-		audio.play("step_run" if running else "step", -14.0 if running else -20.0))
+		if _in_flood_water():
+			# água denuncia: passo molhado alto chama ele (risco da travessia)
+			audio.play("splash", -8.0)
+			monster.hear_noise(player.global_position, 1.0)
+		else:
+			audio.play("step_run" if running else "step", -14.0 if running else -20.0))
 	player.noise_made.connect(func(level: float) -> void:
 		monster.hear_noise(player.global_position, level))
 	menu_cam = Camera3D.new()
@@ -103,6 +119,7 @@ func _ready() -> void:
 	add_child(hud)
 	hud.player_ref = player
 	hud.play_pressed.connect(_start_game)
+	hud.chapter2_pressed.connect(_start_chapter2)
 	hud.continue_pressed.connect(_respawn)
 	hud.skip_pressed.connect(func() -> void: cutscenes.skip())
 	hud.quality_changed.connect(func(q: int) -> void:
@@ -176,6 +193,25 @@ func _build_environment() -> void:
 	add_child(env)
 
 
+func _apply_chapter_env() -> void:
+	# subsolo: escuro de verdade, mas nunca tela preta (ambiente mínimo
+	# + emergência vermelha + fill fraco do jogador)
+	var e := env.environment
+	if chapter == 2:
+		e.ambient_light_energy = 0.15
+		e.ambient_light_color = Color(0.30, 0.33, 0.38)
+		e.fog_density = 0.045
+	else:
+		e.ambient_light_energy = 0.34
+		e.ambient_light_color = Color(0.36, 0.35, 0.33)
+		e.fog_density = 0.034
+
+func _in_flood_water() -> bool:
+	if chapter != 2 or world.drained:
+		return false
+	var p := player.global_position
+	return p.x > 110.5 and absf(p.z) < 2.0
+
 func _check_portrait_pause() -> void:
 	if not OS.has_feature("web"):
 		return
@@ -190,8 +226,22 @@ func _check_portrait_pause() -> void:
 			get_tree().paused = false
 
 # ---------------------------------------------------------------- fluxo
+func _reset_cap2_flags() -> void:
+	pump_done = false
+	has_director_key = false
+	has_musicbox2 = false
+	liberacao = false
+	keyring_seen = false
+	appearance_done = false
+	flashback2_done = false
+	quarto33_done = false
+	world.set_drained(false)
+
 func _start_game() -> void:
 	get_tree().paused = false
+	chapter = 1
+	_apply_chapter_env()
+	_reset_cap2_flags()
 	checkpoint = {"act": 1, "pos": Vector3(-17.5, 0.1, -5.2), "yaw": -PI / 2}
 	for k in 3:
 		var slot := world.get_node_or_null("FuseSlot%d" % k)
@@ -241,6 +291,69 @@ func _start_game() -> void:
 		monster.set_dormant()
 		monster.teleport(Vector3(14.5, 0, 0), PI / 2))
 
+func _start_chapter2() -> void:
+	# direto pelo menu (teste do Felipe sem zerar o cap.1 de novo)
+	get_tree().paused = false
+	chapter = 2
+	act = 0
+	fuses = 3
+	fuses_inserted = 3
+	has_key = true
+	monster_introduced = false
+	flashback_done = true
+	ala_scare_done = true
+	_reset_cap2_flags()
+	world.set_power(true)
+	world.open_elevator(0.0)
+	elevator_state = 0
+	elevator_open_amount = 0.0
+	elevator_target = 0.0
+	for it in world.interactables:
+		it.taken = it.kind in ["fuse", "key", "elevator"]
+		if it.node:
+			it.node.visible = not it.taken
+	player.battery = 100.0
+	player.flashlight_on = true
+	player.hidden = false
+	monster.set_dormant()
+	hud.show_menu(false)
+	hud.end_panel.visible = false
+	hud.set_game_visible(false)
+	_clear_save()
+	_apply_chapter_env()
+	_play_cutscene("descida", _enter_basement)
+
+func _enter_basement() -> void:
+	chapter = 2
+	act = 1
+	_apply_chapter_env()
+	checkpoint = {"act": 1, "pos": Vector3(83.5, 0.1, -4.4), "yaw": PI}
+	player.global_position = checkpoint.pos
+	player.set_view(checkpoint.yaw, 0.0)
+	player.battery = maxf(player.battery, 70.0)
+	player.flashlight_on = true
+	monster.set_dormant()
+	monster.teleport(Vector3(112, 0, 0), PI / 2)
+	hud.show_act_card("CAPÍTULO 2\nO Andar de Baixo")
+	_update_objective()
+	_save_game()
+	_enter_play()
+
+func _finish_chapter2() -> void:
+	_clear_save()
+	mode = Mode.END
+	player.active = false
+	hud.show_touch(false)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var lib := liberacao
+	_play_cutscene("final_libertacao" if lib else "final_fuga", func() -> void:
+		mode = Mode.END
+		hud.set_end_text("VOCÊ SUBIU",
+			"Final libertação — ele ficou com a música.\nCapítulo 2 concluído." if lib
+			else "Final fuga — a melodia vem atrás.\nCapítulo 2 concluído.")
+		hud.end_panel.visible = true
+		hud.set_fade(0.0))
+
 func _play_cutscene(name: String, after: Callable) -> void:
 	mode = Mode.CUTSCENE
 	monster.anim_suspended = false
@@ -270,6 +383,25 @@ func _enter_play() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _update_objective() -> void:
+	if chapter == 2:
+		match act:
+			1:
+				hud.set_objective("Chave do diretor: Tratamento",
+					Vector3(86.8, 1.0, 7.3))
+			2:
+				hud.set_objective("Religar a bomba: Lavanderia",
+					Vector3(105.2, 1.2, 3.2))
+			3:
+				hud.set_objective("Quarto 33: pegar a chave",
+					Vector3(115.2, 0.9, -7.5))
+			4:
+				hud.set_objective("Escada — ou a caixinha na cama",
+					Vector3(118.9, 2.0, 5.0))
+		hud.set_items("%s%s%s" % [
+			"Chave do diretor" if has_director_key else "Sem chave",
+			" · Caixinha" if has_musicbox2 or liberacao else "",
+			" · Bomba ligada" if pump_done else ""])
+		return
 	match act:
 		1:
 			hud.set_objective("Achar fusíveis (%d/3)" % fuses, _next_fuse_pos())
@@ -433,6 +565,70 @@ func _try_interact() -> void:
 				_update_objective()
 				_enter_play())
 			return
+		"keyring":
+			it.taken = true
+			it.node.visible = false
+			keyring_seen = true
+			act = 2
+			checkpoint = {"act": 2, "pos": Vector3(84.5, 0.1, 4.2), "yaw": PI}
+			audio.play("key", -6.0)
+			_save_game()
+			_msg("Chaveiro vazio. A chave foi levada pro Quarto 33.", 4.0)
+			_update_objective()
+		"pump":
+			if pump_done:
+				_msg("A bomba já está ligada.")
+			else:
+				pump_done = true
+				act = 3
+				checkpoint = {"act": 3, "pos": Vector3(101.5, 0.1, 3.6), "yaw": 0.0}
+				_save_game()
+				_play_cutscene("bomba", func() -> void:
+					world.set_drained(true)
+					monster.teleport(Vector3(94, 0, 0), -PI / 2)
+					monster.start_patrol()
+					monster.grace_timer = 2.0
+					_msg("Corredor drenado. Quarto 33, no fundo leste.", 3.5)
+					_update_objective()
+					_enter_play())
+				return
+		"musicbox2":
+			it.taken = true
+			it.node.visible = false
+			has_musicbox2 = true
+			audio.play("musicbox", -6.0)
+			_save_game()
+			_msg("A caixinha original dele.", 3.0)
+			_update_objective()
+		"director_key":
+			it.taken = true
+			it.node.visible = false
+			has_director_key = true
+			act = 4
+			checkpoint = {"act": 4, "pos": Vector3(117, 0.1, -3.6), "yaw": 0.0}
+			audio.play("key", -4.0)
+			_save_game()
+			_msg("Chave do diretor. A escada abre — ou devolva a música.", 4.0)
+			_update_objective()
+		"bed33":
+			if liberacao:
+				_msg("A caixinha toca pra ele.")
+			elif has_musicbox2:
+				has_musicbox2 = false
+				liberacao = true
+				world.show_placed_musicbox()
+				audio.play("musicbox", -4.0)
+				_save_game()
+				_msg("Você deixa a caixinha tocando na cama dele.", 3.5)
+				_update_objective()
+			else:
+				_msg("Cama com correias. Riscos na parede.")
+		"stairs":
+			if not has_director_key:
+				_msg("Portão trancado. Chave do diretor.")
+				audio.play("click", -6.0)
+			else:
+				_finish_chapter2()
 		"locker":
 			_enter_locker(it)
 		"elevator":
@@ -556,7 +752,14 @@ func _respawn() -> void:
 	monster.grace_timer = 1.0
 	monster.model_root.position = Vector3.ZERO
 	monster.model_root.rotation = Vector3.ZERO
-	if monster_introduced:
+	if chapter == 2:
+		if appearance_done:
+			monster.teleport(Vector3(94.0, 0, 0), -PI / 2)
+			monster.start_patrol()
+			monster.grace_timer = 2.0
+		else:
+			monster.set_dormant()
+	elif monster_introduced:
 		monster.teleport(Vector3(14.0, 0, 0), PI / 2)
 		monster.start_patrol()
 	else:
@@ -566,15 +769,15 @@ func _respawn() -> void:
 	_enter_play()
 
 func _win() -> void:
-	_clear_save()
-	mode = Mode.END
+	# fugiu pelo elevador... e ele erra o andar: capítulo 2
+	_reset_cap2_flags()
+	chapter = 2
+	_apply_chapter_env()
+	mode = Mode.CUTSCENE
 	player.active = false
 	hud.show_touch(false)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_play_cutscene("final_elevador", func() -> void:
-		mode = Mode.END  # _play_cutscene põe CUTSCENE; END é o estado final
-		hud.end_panel.visible = true
-		hud.set_fade(0.0))
+	_play_cutscene("descida", _enter_basement)
 
 # ---------------------------------------------------------------- menu/save
 func _return_to_menu() -> void:
@@ -596,6 +799,8 @@ func _return_to_menu() -> void:
 	hud.set_prompt("")
 	hud.set_danger(0.0)
 	audio.set_heart_rate(-1.0)
+	chapter = 1
+	_apply_chapter_env()
 	world.set_power(false)
 	world.open_elevator(0.0)
 	elevator_open_amount = 0.0
@@ -616,14 +821,19 @@ func _return_to_menu() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _save_game() -> void:
-	if act <= 0 and fuses == 0 and not has_key:
+	if act <= 0 and fuses == 0 and not has_key and chapter == 1:
 		return  # menu inicial sem jogo: não cria save vazio
 	var taken: Array = []
 	for it in world.interactables:
-		if it.taken and it.kind in ["fuse", "key", "relic"]:
+		if it.taken and it.kind in ["fuse", "key", "relic", "keyring",
+				"director_key", "musicbox2"]:
 			taken.append(it.id)
 	var data := {
-		"version": 1, "act": act, "fuses": fuses,
+		"version": 2, "chapter": chapter, "act": act, "fuses": fuses,
+		"pump_done": pump_done, "has_director_key": has_director_key,
+		"has_musicbox2": has_musicbox2, "liberacao": liberacao,
+		"keyring_seen": keyring_seen, "appearance_done": appearance_done,
+		"flashback2_done": flashback2_done, "quarto33_done": quarto33_done,
 		"fuses_inserted": fuses_inserted, "has_key": has_key,
 		"monster_introduced": monster_introduced,
 		"flashback_done": flashback_done, "relic_found": relic_found,
@@ -665,7 +875,20 @@ func _continue_saved_game() -> void:
 	hud.show_menu(false)
 	hud.death_panel.visible = false
 	hud.end_panel.visible = false
+	chapter = int(data.get("chapter", 1))
 	act = int(data.get("act", 1))
+	pump_done = bool(data.get("pump_done", false))
+	has_director_key = bool(data.get("has_director_key", false))
+	has_musicbox2 = bool(data.get("has_musicbox2", false))
+	liberacao = bool(data.get("liberacao", false))
+	keyring_seen = bool(data.get("keyring_seen", false))
+	appearance_done = bool(data.get("appearance_done", false))
+	flashback2_done = bool(data.get("flashback2_done", false))
+	quarto33_done = bool(data.get("quarto33_done", false))
+	_apply_chapter_env()
+	world.set_drained(pump_done)
+	if liberacao:
+		world.show_placed_musicbox()
 	fuses = int(data.get("fuses", 0))
 	fuses_inserted = int(data.get("fuses_inserted", 0))
 	has_key = bool(data.get("has_key", false))
@@ -707,7 +930,15 @@ func _continue_saved_game() -> void:
 	player.set_view(checkpoint.yaw, 0.0)
 	monster.model_root.position = Vector3.ZERO
 	monster.model_root.rotation = Vector3.ZERO
-	if monster_introduced:
+	if chapter == 2:
+		if appearance_done:
+			monster.teleport(Vector3(94.0, 0, 0), -PI / 2)
+			monster.start_patrol()
+			monster.grace_timer = 2.0
+		else:
+			monster.set_dormant()
+			monster.teleport(Vector3(112, 0, 0), PI / 2)
+	elif monster_introduced:
 		monster.teleport(Vector3(14.0, 0, 0), PI / 2)
 		monster.start_patrol()
 	else:
@@ -750,7 +981,10 @@ func _apply_quality(level: int) -> void:
 	vp.scaling_3d_scale = scales[quality_level - 1]
 	player.spot.shadow_enabled = quality_level <= 3
 	player.dust.amount = dusts[quality_level - 1]
-	env.environment.fog_density = fogs[quality_level - 1]
+	env.environment.fog_density = fogs[quality_level - 1] \
+		* (1.3 if chapter == 2 else 1.0)
+	if hud:
+		hud.set_post(quality_level <= 3)
 
 func _auto_quality(delta: float) -> void:
 	# Reage ANTES de cair abaixo de 30: janela curta (1,2s) + média
@@ -816,8 +1050,8 @@ func _process(delta: float) -> void:
 				flick = 1.1  # piscada rara e sutil da luz do menu
 			menu_light.light_energy = flick
 			var sway := sin(menu_t * 0.22) * 0.7
-			menu_cam.global_position = Vector3(7.5 + sway, 1.7, 0.9)
-			menu_cam.look_at(Vector3(12.0, 1.55, 0), Vector3.UP)
+			menu_cam.global_position = Vector3(5.6 + sway, 1.45, 0.75)
+			menu_cam.look_at(Vector3(12.0, 1.72, 0), Vector3.UP)
 			monster.model_root.position.y = sin(menu_t * 1.15) * 0.012
 		Mode.PLAY:
 			near_item = _nearest_interactable()
@@ -852,8 +1086,52 @@ func _process(delta: float) -> void:
 				audio.play("musicbox", -14.0)
 				audio.play("whisper", -10.0)
 				_msg("A caixinha tocou sozinha.")
+			# presença: lanterna pisca quando ele está perto
+			if monster.introduced and monster.active and dist < 8.0 \
+					and player.flashlight_on:
+				player.flicker_timer = maxf(player.flicker_timer, 0.35)
+			if chapter == 2:
+				drip_timer -= delta
+				if drip_timer <= 0.0:
+					drip_timer = randf_range(3.0, 7.0)
+					audio.play_at("drip", player.global_position
+						+ Vector3(randf_range(-6, 6), 2.2, randf_range(-3, 3)), -12.0)
+				var pp := player.global_position
+				if not appearance_done and pp.x > 89.0 and absf(pp.z) < 2.0:
+					appearance_done = true
+					monster_introduced = true
+					_save_game()
+					_play_cutscene("primeira_aparicao", func() -> void:
+						monster.teleport(Vector3(109, 0, 0), PI / 2)
+						monster.start_patrol()
+						monster.grace_timer = 3.0
+						_msg("Ele caça por luz e som. LUZ apaga a lanterna.", 4.0)
+						_update_objective()
+						_enter_play())
+				elif not flashback2_done and pp.x > 80.0 and pp.x < 88.0 and pp.z > 2.4:
+					flashback2_done = true
+					_save_game()
+					_play_cutscene("flashback_tratamento", func() -> void:
+						if appearance_done:
+							monster.teleport(Vector3(94, 0, 0), -PI / 2)
+							monster.start_patrol()
+							monster.grace_timer = 2.5
+						else:
+							monster.set_dormant()
+						_update_objective()
+						_enter_play())
+				elif not quarto33_done and pp.x > 114.0 and pp.z < -2.4:
+					quarto33_done = true
+					_save_game()
+					_play_cutscene("quarto33", func() -> void:
+						monster.teleport(Vector3(111, 0, 0), -PI / 2)
+						monster.start_patrol()
+						monster.grace_timer = 2.5
+						_update_objective()
+						_enter_play())
 			# entrou no elevador?
-			if act == 3 and elevator_open_amount > 0.8 and player.global_position.x > 20.7:
+			if chapter == 1 and act == 3 and elevator_open_amount > 0.8 \
+					and player.global_position.x > 20.7:
 				_win()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -914,6 +1192,45 @@ func _run_shot_mode() -> void:
 			_update_objective()
 			_enter_play()
 			hud.show_touch(true)
+		"cap2_saguao", "cap2_tratamento", "cap2_lavanderia", "cap2_capela", "cap2_quarto33", "cap2_alagado", "cap2_mecanica":
+			hud.show_menu(false)
+			chapter = 2
+			_apply_chapter_env()
+			act = 3
+			appearance_done = true
+			flashback2_done = true
+			quarto33_done = true
+			var spots := {
+				"cap2_saguao": [Vector3(85.5, 0.1, -5), PI / 2],
+				"cap2_tratamento": [Vector3(85.2, 0.1, 3.2), PI * 0.82],
+				"cap2_lavanderia": [Vector3(100.5, 0.1, 3.4), PI * 0.92],
+				"cap2_capela": [Vector3(110, 0.1, 3.0), PI],
+				"cap2_quarto33": [Vector3(115.0, 0.1, -3.7), -0.45],
+				"cap2_alagado": [Vector3(109.5, 0.1, 0), -PI / 2],
+				"cap2_mecanica": [Vector3(94.0, 0.1, 0), -PI / 2],
+			}
+			var spot: Array = spots[shot_mode]
+			player.position = spot[0]
+			player.set_view(spot[1], -0.04)
+			if shot_mode == "cap2_mecanica":
+				# ele olhando pra luz no escuro, lanterna piscando
+				monster.teleport(Vector3(101.5, 0, 0), PI / 2)
+				monster.start_patrol()
+				monster.state = monster.State.SUSPECT
+				monster.stimulus_pos = player.global_position
+				player.flicker_timer = 5.0
+			else:
+				monster.set_dormant()
+			_update_objective()
+			_enter_play()
+			hud.show_touch(true)
+			await get_tree().create_timer(0.8).timeout
+		"cap2_descida":
+			hud.show_menu(false)
+			chapter = 2
+			_apply_chapter_env()
+			_play_cutscene("descida", func() -> void: pass)
+			await get_tree().create_timer(11.0).timeout
 		"room":
 			hud.show_menu(false)
 			world.set_power(true)

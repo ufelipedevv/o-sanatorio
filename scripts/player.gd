@@ -16,6 +16,7 @@ var crouching := false
 var running := false
 var battery := 100.0
 var flashlight_on := true
+var flicker_timer := 0.0  # v0.9: ele perto/olhando pra luz = lanterna pisca
 var stamina := 100.0
 var yaw := 0.0
 var pitch := 0.0
@@ -88,10 +89,10 @@ func _ready() -> void:
 	pm.emission_sphere_radius = 0.4
 	dust.process_material = pm
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.02, 0.02)
+	quad.size = Vector2(0.011, 0.011)
 	var qm := StandardMaterial3D.new()
 	qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	qm.albedo_color = Color(1, 0.95, 0.85, 0.35)
+	qm.albedo_color = Color(1, 0.95, 0.85, 0.15)
 	qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	quad.material = qm
@@ -123,7 +124,7 @@ func toggle_flashlight() -> void:
 	flashlight_on = not flashlight_on
 
 func flashlight_range() -> float:
-	# alcance útil p/ congelar: cheio com pilha, curto na reserva
+	# alcance da luz (atrai ele!): cheio com pilha, curto na reserva
 	if not flashlight_on or hidden:
 		return 0.0
 	return 18.0 if battery > 0.0 else 6.5
@@ -184,13 +185,19 @@ func _update_flashlight(delta: float) -> void:
 	if flashlight_on and active and not hidden:
 		# dreno metade do original (~3min de luz cheia) e, ao zerar, a
 		# lanterna NÃO morre: cai pra reserva fraca de alcance curto,
-		# que ainda congela o monstro de perto
+		# que ainda atrai ele de perto (cuidado)
 		battery = maxf(0.0, battery - delta * 0.27)
 	var t := Time.get_ticks_msec() / 1000.0
 	var energy := 0.0
 	spot.spot_range = 17.0 if battery > 0.0 else 7.0
 	if flashlight_on and not hidden:  # lanterna apagada dentro do armário
 		energy = 3.2 if battery > 0.0 else 1.15  # reserva fraca
+		# presença dele: a lanterna pisca quando ele está perto
+		if flicker_timer > 0.0:
+			flicker_timer -= delta
+			var fn := sin(t * 61.0) * sin(t * 43.0 + 0.7)
+			if fn > 0.55:
+				energy *= 0.12
 		# falha quando a pilha está fraca
 		if battery < 25.0:
 			var n := sin(t * 53.0) * sin(t * 37.0 + 1.7)

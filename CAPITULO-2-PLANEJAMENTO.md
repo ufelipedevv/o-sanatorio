@@ -1,6 +1,14 @@
 # O SANATÓRIO — Capítulo 2: planejamento
 
-> Documento de planejamento (25/12/2026). Nada aqui está construído ainda.
+> Documento de planejamento (25/12/2026). **CONSTRUÍDO na v0.9.0**
+> (25/12/2026): capítulo inteiro jogável, dois finais. Divergências do
+> plano, decididas na construção: (1) a chave do diretor fica no
+> **Quarto 33** — no Tratamento só o chaveiro vazio com o registro de
+> que ela foi levada pra lá; (2) a mecânica de congelar ao olhar foi
+> **rejeitada pelo Felipe** e substituída por caça por luz/som no jogo
+> inteiro (patrulha cantarolando, suspeita, caça silenciosa, busca);
+> (3) o corredor alagado barra a parte funda até drenar, e a água rasa
+> denuncia com passo molhado alto.
 > O capítulo 1 (v0.7) é a base: corredor, 7 salas, 3 atos, elevador.
 > Regras do Felipe que valem pro capítulo inteiro: história **só em
 > cutscenes** com legenda (sem bilhetes), melhorar = melhorar por
