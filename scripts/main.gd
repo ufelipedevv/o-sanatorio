@@ -43,6 +43,10 @@ var elevator_open_amount := 0.0
 var elevator_target := 0.0
 var menu_t := 0.0
 var shot_mode := ""
+var battery_respawn_timer := 0.0
+var volume_pct := 100.0
+const SAVE_PATH := "user://sanatorio_save.json"
+const SETTINGS_PATH := "user://sanatorio_settings.cfg"
 
 func _ready() -> void:
 	randomize()
@@ -84,6 +88,7 @@ func _ready() -> void:
 	cine_light.light_color = Color(1.0, 0.96, 0.88)
 	cine_cam.add_child(cine_light)
 	cine_cam.fov = 58.0
+	cine_light.visible = false  # só acende em cutscene, nunca no menu
 	add_child(cine_cam)
 	hud = HudScript.new()
 	add_child(hud)
@@ -91,12 +96,23 @@ func _ready() -> void:
 	hud.play_pressed.connect(_start_game)
 	hud.continue_pressed.connect(_respawn)
 	hud.skip_pressed.connect(func() -> void: cutscenes.skip())
-	hud.quality_changed.connect(_set_quality_mode)
+	hud.quality_changed.connect(func(q: int) -> void:
+		_set_quality_mode(q)
+		_save_settings())
 	hud.interact_pressed.connect(_try_interact)
 	hud.pause_changed.connect(func(paused: bool) -> void:
 		get_tree().paused = paused and mode == Mode.PLAY
 		if not paused and mode == Mode.PLAY and not DisplayServer.is_touchscreen_available():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+	hud.continue_save_pressed.connect(_continue_saved_game)
+	hud.restart_pressed.connect(func() -> void:
+		hud.set_pause(false)
+		_start_game())
+	hud.menu_pressed.connect(_return_to_menu)
+	hud.volume_changed.connect(func(pct: float) -> void:
+		volume_pct = pct
+		audio.set_volume_percent(pct)
+		_save_settings())
 	hud.flashlight_pressed.connect(func() -> void:
 		if mode == Mode.PLAY:
 			player.toggle_flashlight()
@@ -105,12 +121,15 @@ func _ready() -> void:
 	add_child(cutscenes)
 	cutscenes.setup(cine_cam, hud, audio, monster, world, player)
 	_apply_quality(2 if DisplayServer.is_touchscreen_available() else 1)
+	_load_settings()
+	hud.set_continue_available(_has_save())
 	hud.show_menu(true)
 	hud.set_game_visible(false)
 	hud.set_fade(0.0)
 	monster.teleport(Vector3(13.5, 0, 0), PI / 2)
 	monster.active = true
 	monster.state = monster.State.IDLE
+	monster.anim_suspended = true  # menu manda na respiração dele
 	if shot_mode != "":
 		_run_shot_mode()
 
@@ -157,6 +176,7 @@ func _start_game() -> void:
 	player.hidden = false
 	player.has_hide_center = false
 	monster.grace_timer = 0.0
+	monster.set_dormant()  # não caça/captura antes da apresentação
 	hud.set_locker_view(false)
 	player.position = checkpoint.pos
 	player.set_view(checkpoint.yaw, 0.0)
@@ -164,16 +184,21 @@ func _start_game() -> void:
 	hud.end_panel.visible = false
 	hud.set_game_visible(false)
 	audio.play("click", -6.0)
+	_clear_save()  # jogo novo apaga o save anterior
 	_play_cutscene("abertura", func() -> void:
 		act = 1
 		hud.show_act_card("ATO 1\nO Despertar")
 		_update_objective()
+		_save_game()
 		_enter_play()
-		monster.teleport(Vector3(-19.0, 0, 0), -PI / 2)
-		monster.start_patrol())
+		# Ato 1 sem monstro caçando: ele só aparece na apresentação
+		# (3º fusível). Até lá, dormante/oculto.
+		monster.set_dormant()
+		monster.teleport(Vector3(14.5, 0, 0), PI / 2))
 
 func _play_cutscene(name: String, after: Callable) -> void:
 	mode = Mode.CUTSCENE
+	monster.anim_suspended = false
 	player.active = false
 	cine_light.visible = true
 	menu_light.visible = false
@@ -188,6 +213,7 @@ func _play_cutscene(name: String, after: Callable) -> void:
 
 func _enter_play() -> void:
 	mode = Mode.PLAY
+	monster.anim_suspended = false
 	hud.set_game_visible(true)
 	menu_light.visible = false
 	cine_light.visible = false
@@ -230,10 +256,22 @@ func _nearest_interactable() -> Dictionary:
 		if d < bd:
 			# precisa estar mais ou menos olhando
 			var to: Vector3 = (it.pos - player.eye_pos()).normalized()
-			if player.look_dir().dot(to) > 0.25 or d < 1.1:
+			if (player.look_dir().dot(to) > 0.25 or d < 1.1) and _has_line_of_sight(it.pos, d):
 				bd = d
 				best = it
 	return best
+
+func _has_line_of_sight(target: Vector3, dist: float) -> bool:
+	# nada de interagir/esconder através da parede: raycast olho->alvo;
+	# tolerância de 0,55m porque o alvo (centro do armário/painel) fica
+	# um pouco atrás da própria superfície dele
+	var eye: Vector3 = player.eye_pos()
+	var query := PhysicsRayQueryParameters3D.create(eye, target)
+	query.exclude = [player.get_rid(), monster.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return true
+	return eye.distance_to(hit.position) >= dist - 0.55
 
 func _try_interact() -> void:
 	if mode != Mode.PLAY:
@@ -250,19 +288,20 @@ func _try_interact() -> void:
 			it.node.visible = false
 			fuses += 1
 			audio.play("pickup", -4.0)
+			_save_game()
 			hud.set_prompt("Você pegou um fusível (%d/3)" % fuses)
 			if fuses >= 3 and act == 1:
 				act = 2
 				checkpoint = {"act": 2, "pos": player.global_position, "yaw": player.yaw}
+				monster_introduced = true
+				_save_game()
 				hud.show_act_card("ATO 2\nA Energia")
-				if not monster_introduced:
-					monster_introduced = true
-					_play_cutscene("apresentacao_monstro", func() -> void:
-						monster.teleport(Vector3(14.5, 0, 0), PI / 2)
-						monster.start_patrol()
-						_update_objective()
-						_enter_play())
-					return
+				_play_cutscene("apresentacao_monstro", func() -> void:
+					monster.teleport(Vector3(14.5, 0, 0), PI / 2)
+					monster.start_patrol()
+					_update_objective()
+					_enter_play())
+				return
 			_update_objective()
 		"battery":
 			it.taken = true
@@ -274,7 +313,10 @@ func _try_interact() -> void:
 			it.taken = true
 			it.node.visible = false
 			has_key = true
+			# checkpoint ao pegar a chave: morrer/fechar não perde a chave
+			checkpoint = {"act": 2, "pos": Vector3(10.0, 0.1, 5.6), "yaw": PI}
 			audio.play("key", -4.0)
+			_save_game()
 			hud.set_prompt("Chave do elevador! Agora fuja.")
 			if not flashback_done:
 				flashback_done = true
@@ -301,6 +343,7 @@ func _try_interact() -> void:
 				if fuses_inserted >= 3:
 					_play_cutscene("energia_restaurada", func() -> void:
 						checkpoint = {"act": 2, "pos": Vector3(-16, 0.1, 3.6), "yaw": PI}
+						_save_game()
 						monster.teleport(Vector3(6.0, 0, 0), PI / 2)
 						monster.start_patrol()
 						_update_objective()
@@ -319,7 +362,9 @@ func _try_interact() -> void:
 				audio.play("click", -6.0)
 			else:
 				act = 3
+				checkpoint = {"act": 3, "pos": Vector3(18.4, 0.1, 0), "yaw": -PI / 2}
 				elevator_target = 1.0
+				_save_game()
 				audio.play("ding", -4.0)
 				hud.set_prompt("O elevador abriu! Entre!")
 				_update_objective()
@@ -370,6 +415,10 @@ func _on_caught() -> void:
 	var face_target: Vector3 = eye + look * 0.62 - Vector3(0, 1.86, 0)
 	monster.teleport(start, atan2(-(eye.x - start.x), -(eye.z - start.z)))
 	monster.state = monster.State.JUMPSCARE
+	monster.visible = true
+	monster.anim_suspended = true  # tremor do jumpscare não é sobrescrito
+	monster.model_root.position = Vector3.ZERO
+	monster.model_root.rotation = Vector3.ZERO
 	player.flashlight_on = true
 	player.spot.light_energy = 6.0
 	player.fill.light_energy = 0.9
@@ -382,6 +431,10 @@ func _on_caught() -> void:
 	tw.tween_method(func(v: float) -> void:
 		var e := 1.0 - pow(1.0 - v, 3.0)
 		monster.global_position = start.lerp(face_target, e)
+		# rosto sempre pra câmera durante a aproximação (nunca de costas)
+		var d: Vector3 = eye - monster.global_position
+		monster.facing_yaw = atan2(-d.x, -d.z)
+		monster.rotation.y = monster.facing_yaw
 		monster.model_root.position.x = sin(v * 95.0) * 0.035 * v
 		monster.model_root.rotation.z = sin(v * 75.0) * 0.07 * v
 		monster.model_root.rotation.x = 0.18 * v
@@ -409,20 +462,172 @@ func _respawn() -> void:
 	player.battery = maxf(player.battery, 60.0)
 	player.flashlight_on = true
 	monster.grace_timer = 1.0
-	monster.teleport(Vector3(14.0, 0, 0), PI / 2)
-	monster.start_patrol()
+	monster.model_root.position = Vector3.ZERO
+	monster.model_root.rotation = Vector3.ZERO
+	if monster_introduced:
+		monster.teleport(Vector3(14.0, 0, 0), PI / 2)
+		monster.start_patrol()
+	else:
+		monster.set_dormant()
 	hud.set_fade(0.0)
 	_update_objective()
 	_enter_play()
 
 func _win() -> void:
+	_clear_save()
 	mode = Mode.END
 	player.active = false
 	hud.show_touch(false)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_play_cutscene("final_elevador", func() -> void:
+		mode = Mode.END  # _play_cutscene põe CUTSCENE; END é o estado final
 		hud.end_panel.visible = true
 		hud.set_fade(0.0))
+
+# ---------------------------------------------------------------- menu/save
+func _return_to_menu() -> void:
+	if mode == Mode.PLAY:
+		_save_game()
+	get_tree().paused = false
+	hud.pause_panel.visible = false
+	mode = Mode.MENU
+	player.active = false
+	player.hidden = false
+	hud.set_locker_view(false)
+	hud.death_panel.visible = false
+	hud.end_panel.visible = false
+	hud.set_game_visible(false)
+	hud.show_touch(false)
+	hud.set_prompt("")
+	hud.set_danger(0.0)
+	audio.set_heart_rate(-1.0)
+	world.set_power(false)
+	world.open_elevator(0.0)
+	elevator_open_amount = 0.0
+	elevator_target = 0.0
+	cine_light.visible = false
+	menu_light.visible = true
+	monster.stop()
+	monster.visible = true
+	monster.anim_suspended = true
+	monster.model_root.position = Vector3.ZERO
+	monster.model_root.rotation = Vector3.ZERO
+	monster.teleport(Vector3(13.5, 0, 0), PI / 2)
+	hud.set_continue_available(_has_save())
+	hud.show_menu(true)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _save_game() -> void:
+	if act <= 0 and fuses == 0 and not has_key:
+		return  # menu inicial sem jogo: não cria save vazio
+	var taken: Array = []
+	for it in world.interactables:
+		if it.taken and it.kind in ["fuse", "key"]:
+			taken.append(it.id)
+	var data := {
+		"version": 1, "act": act, "fuses": fuses,
+		"fuses_inserted": fuses_inserted, "has_key": has_key,
+		"monster_introduced": monster_introduced,
+		"flashback_done": flashback_done,
+		"power_on": world.power_on, "battery": player.battery,
+		"taken": taken,
+		"checkpoint": {"act": checkpoint.act,
+			"pos": [checkpoint.pos.x, checkpoint.pos.y, checkpoint.pos.z],
+			"yaw": checkpoint.yaw},
+	}
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(data))
+		f.close()
+	if hud:
+		hud.set_continue_available(true)
+
+func _has_save() -> bool:
+	return FileAccess.file_exists(SAVE_PATH)
+
+func _clear_save() -> void:
+	if _has_save():
+		DirAccess.remove_absolute(SAVE_PATH)
+	if hud:
+		hud.set_continue_available(false)
+
+func _continue_saved_game() -> void:
+	if not _has_save():
+		return
+	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var parsed = JSON.parse_string(f.get_as_text())
+	f.close()
+	if not (parsed is Dictionary):
+		return
+	var data: Dictionary = parsed
+	get_tree().paused = false
+	hud.pause_panel.visible = false
+	hud.show_menu(false)
+	hud.death_panel.visible = false
+	hud.end_panel.visible = false
+	act = int(data.get("act", 1))
+	fuses = int(data.get("fuses", 0))
+	fuses_inserted = int(data.get("fuses_inserted", 0))
+	has_key = bool(data.get("has_key", false))
+	monster_introduced = bool(data.get("monster_introduced", false))
+	flashback_done = bool(data.get("flashback_done", false))
+	player.battery = clampf(float(data.get("battery", 100.0)), 25.0, 100.0)
+	player.flashlight_on = true
+	player.hidden = false
+	player.has_hide_center = false
+	hud.set_locker_view(false)
+	var taken: Array = data.get("taken", [])
+	for it in world.interactables:
+		it.taken = taken.has(it.id)
+		if it.node:
+			it.node.visible = not it.taken
+	for k in 3:
+		var slot := world.get_node_or_null("FuseSlot%d" % k)
+		if slot:
+			slot.mesh.material = world.mats.fuse_glow if k < fuses_inserted else world.mats.dark
+	# painel completo = energia ligada, mesmo se fechou durante a cutscene
+	world.set_power(bool(data.get("power_on", false)) or fuses_inserted >= 3)
+	if act >= 2 and fuses >= 3:
+		monster_introduced = true
+	elevator_target = 1.0 if act >= 3 else 0.0
+	elevator_open_amount = elevator_target
+	world.open_elevator(elevator_open_amount)
+	var cp: Dictionary = data.get("checkpoint", {})
+	var pos_arr: Array = cp.get("pos", [-17.5, 0.1, -5.2])
+	checkpoint = {"act": int(cp.get("act", act)),
+		"pos": Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2])),
+		"yaw": float(cp.get("yaw", -PI / 2))}
+	player.global_position = checkpoint.pos
+	player.set_view(checkpoint.yaw, 0.0)
+	monster.model_root.position = Vector3.ZERO
+	monster.model_root.rotation = Vector3.ZERO
+	if monster_introduced:
+		monster.teleport(Vector3(14.0, 0, 0), PI / 2)
+		monster.start_patrol()
+	else:
+		monster.set_dormant()
+	hud.set_fade(0.0)
+	_update_objective()
+	_enter_play()
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("prefs", "quality", quality_mode)
+	cfg.set_value("prefs", "volume", volume_pct)
+	cfg.save(SETTINGS_PATH)
+
+func _load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) != OK:
+		return
+	volume_pct = clampf(float(cfg.get_value("prefs", "volume", 100.0)), 0.0, 100.0)
+	audio.set_volume_percent(volume_pct)
+	hud.set_volume_ui(volume_pct)
+	var q := clampi(int(cfg.get_value("prefs", "quality", 0)), 0, 3)
+	hud.set_quality_ui(q)
+	_set_quality_mode(q)
 
 # ---------------------------------------------------------------- qualidade
 func _set_quality_mode(q: int) -> void:
@@ -470,6 +675,11 @@ func _auto_quality(delta: float) -> void:
 func _process(delta: float) -> void:
 	menu_t += delta
 	world.animate_items(menu_t)
+	if mode == Mode.PLAY:
+		battery_respawn_timer += delta
+		if battery_respawn_timer >= 75.0:
+			battery_respawn_timer = 0.0
+			world.respawn_batteries()
 	_auto_quality(delta)
 	# elevador abrindo/fechando suave
 	if absf(elevator_open_amount - elevator_target) > 0.001:
@@ -490,8 +700,9 @@ func _process(delta: float) -> void:
 				hud.set_prompt(near_item.label if DisplayServer.is_touchscreen_available() else "[E] " + near_item.label)
 			# perigo: vinheta + batimento conforme distância
 			var dist := monster.global_position.distance_to(player.global_position)
-			hud.set_danger(clampf(1.0 - dist / 13.0, 0.0, 1.0) if monster.active else 0.0)
-			audio.set_heart_rate(dist if monster.active else -1.0)
+			var threat: bool = monster.active and monster.introduced and monster.visible
+			hud.set_danger(clampf(1.0 - dist / 13.0, 0.0, 1.0) if threat else 0.0)
+			audio.set_heart_rate(dist if threat else -1.0)
 			# entrou no elevador?
 			if act == 3 and elevator_open_amount > 0.8 and player.global_position.x > 20.7:
 				_win()

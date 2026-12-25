@@ -9,6 +9,10 @@ signal quality_changed(q: int)
 signal interact_pressed
 signal flashlight_pressed
 signal pause_changed(paused: bool)
+signal continue_save_pressed
+signal restart_pressed
+signal menu_pressed
+signal volume_changed(pct: float)
 
 var player_ref: Node = null
 var objective_label: Label
@@ -49,6 +53,12 @@ var bar_top: ColorRect
 var bar_bottom: ColorRect
 var quality := 0  # 0 auto 1 alto 2 médio 3 baixo
 var hud_scale := 1.0
+var prompt_ttl := 0.0
+var volume_pct := 100.0
+var menu_quality_btn: Button
+var pause_quality_btn: Button
+var volume_btn: Button
+var continue_save_btn: Button
 
 const BTN := 92.0
 
@@ -369,6 +379,29 @@ func _sair_tela_cheia() -> void:
 		""")
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 
+func _quality_text() -> String:
+	return "Qualidade: " + ["Automático", "Alto", "Médio", "Baixo"][quality]
+
+func set_quality_ui(q: int) -> void:
+	quality = clampi(q, 0, 3)
+	if menu_quality_btn:
+		menu_quality_btn.text = _quality_text()
+	if pause_quality_btn:
+		pause_quality_btn.text = _quality_text()
+
+func _cycle_quality() -> void:
+	set_quality_ui((quality + 1) % 4)
+	quality_changed.emit(quality)
+
+func set_volume_ui(pct: float) -> void:
+	volume_pct = pct
+	if volume_btn:
+		volume_btn.text = "Volume: %d%%" % int(pct)
+
+func set_continue_available(v: bool) -> void:
+	if continue_save_btn:
+		continue_save_btn.visible = v
+
 func _build_menu() -> void:
 	var box := _panel()
 	menu_panel = box.get_parent()
@@ -387,12 +420,15 @@ func _build_menu() -> void:
 		_entrar_tela_cheia_horizontal()
 		play_pressed.emit())
 	box.add_child(play)
-	var q := _button("Qualidade: Automático", 26)
-	q.pressed.connect(func() -> void:
-		quality = (quality + 1) % 4
-		q.text = "Qualidade: " + ["Automático", "Alto", "Médio", "Baixo"][quality]
-		quality_changed.emit(quality))
-	box.add_child(q)
+	continue_save_btn = _button("Continuar (save)", 30)
+	continue_save_btn.visible = false
+	continue_save_btn.pressed.connect(func() -> void:
+		_entrar_tela_cheia_horizontal()
+		continue_save_pressed.emit())
+	box.add_child(continue_save_btn)
+	menu_quality_btn = _button(_quality_text(), 26)
+	menu_quality_btn.pressed.connect(_cycle_quality)
+	box.add_child(menu_quality_btn)
 	var fs := _button("Tela cheia", 26)
 	fs.pressed.connect(func() -> void:
 		if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
@@ -400,9 +436,13 @@ func _build_menu() -> void:
 		else:
 			_entrar_tela_cheia_horizontal())
 	box.add_child(fs)
-	var version := _label("v0.4 — modelos do Felipe + monstro com peso, frestas no armário", 26, Color(1.0, 0.85, 0.35))
+	var version := _label("v0.5 — jogo zerável: elevador, colisões, save e correções do Tester", 26, Color(1.0, 0.85, 0.35))
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(version)
+	box.add_theme_constant_override("separation", 10)
+	for c in box.get_children():
+		if c is Button:
+			(c as Button).custom_minimum_size.y = 54
 	var controls := _label("Celular: joystick + arrastar pra olhar\nPC: WASD + mouse · Shift corre · C agacha · E interage · F lanterna", 21, Color(0.72, 0.72, 0.7))
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(controls)
@@ -432,12 +472,22 @@ func _build_pause() -> void:
 	var resume := _button("Continuar", 30)
 	resume.pressed.connect(func() -> void: set_pause(false))
 	box.add_child(resume)
-	var q := _button("Qualidade: Automático", 26)
-	q.pressed.connect(func() -> void:
-		quality = (quality + 1) % 4
-		q.text = "Qualidade: " + ["Automático", "Alto", "Médio", "Baixo"][quality]
-		quality_changed.emit(quality))
-	box.add_child(q)
+	pause_quality_btn = _button(_quality_text(), 26)
+	pause_quality_btn.pressed.connect(_cycle_quality)
+	box.add_child(pause_quality_btn)
+	volume_btn = _button("Volume: 100%", 26)
+	volume_btn.pressed.connect(func() -> void:
+		var steps := [100.0, 70.0, 40.0, 0.0]
+		var idx := steps.find(volume_pct)
+		set_volume_ui(steps[(idx + 1) % steps.size()] if idx >= 0 else 100.0)
+		volume_changed.emit(volume_pct))
+	box.add_child(volume_btn)
+	var restart := _button("Reiniciar o jogo", 26)
+	restart.pressed.connect(func() -> void: restart_pressed.emit())
+	box.add_child(restart)
+	var to_menu := _button("Voltar ao menu", 26)
+	to_menu.pressed.connect(func() -> void: menu_pressed.emit())
+	box.add_child(to_menu)
 	var arrow_btn := _button("Seta de objetivo: Discreta", 26)
 	arrow_btn.pressed.connect(func() -> void:
 		arrow_mode = (arrow_mode + 1) % 2
@@ -448,6 +498,10 @@ func _build_pause() -> void:
 		show_fps = not show_fps
 		fps.text = "Mostrar FPS: " + ("Sim" if show_fps else "Não"))
 	box.add_child(fps)
+	box.add_theme_constant_override("separation", 10)
+	for c in box.get_children():
+		if c is Button:
+			(c as Button).custom_minimum_size.y = 52
 
 func _build_end() -> void:
 	var box := _panel()
@@ -483,6 +537,7 @@ func set_items(text: String) -> void:
 
 func set_prompt(text: String) -> void:
 	prompt_label.text = text
+	prompt_ttl = 3.5 if text != "" else 0.0
 
 func set_subtitle(text: String) -> void:
 	subtitle_label.text = text
@@ -504,7 +559,11 @@ func fade(to_alpha: float, dur: float) -> void:
 func set_fade(a: float) -> void:
 	fade_rect.color.a = a
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if prompt_ttl > 0.0:
+		prompt_ttl -= delta
+		if prompt_ttl <= 0.0:
+			prompt_label.text = ""
 	if player_ref:
 		battery_bar.value = player_ref.battery
 		stamina_bar.value = player_ref.stamina

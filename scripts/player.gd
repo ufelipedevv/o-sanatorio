@@ -113,9 +113,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		look_delta(event.relative)
 
 func toggle_flashlight() -> void:
-	if battery <= 0.0 and not flashlight_on:
-		return
+	# mesmo sem pilha dá pra ligar: entra a reserva fraca (ver abaixo)
 	flashlight_on = not flashlight_on
+
+func flashlight_range() -> float:
+	# alcance útil p/ congelar: cheio com pilha, curto na reserva
+	if not flashlight_on or hidden:
+		return 0.0
+	return 18.0 if battery > 0.0 else 6.5
 
 func _physics_process(delta: float) -> void:
 	_update_flashlight(delta)
@@ -171,17 +176,19 @@ func _physics_process(delta: float) -> void:
 
 func _update_flashlight(delta: float) -> void:
 	if flashlight_on and active and not hidden:
-		battery = maxf(0.0, battery - delta * 0.55)
-		if battery <= 0.0:
-			flashlight_on = false
+		# dreno metade do original (~3min de luz cheia) e, ao zerar, a
+		# lanterna NÃO morre: cai pra reserva fraca de alcance curto,
+		# que ainda congela o monstro de perto
+		battery = maxf(0.0, battery - delta * 0.27)
 	var t := Time.get_ticks_msec() / 1000.0
 	var energy := 0.0
+	spot.spot_range = 17.0 if battery > 0.0 else 7.0
 	if flashlight_on and not hidden:  # lanterna apagada dentro do armário
-		energy = 3.2
+		energy = 3.2 if battery > 0.0 else 1.15  # reserva fraca
 		# falha quando a pilha está fraca
 		if battery < 25.0:
 			var n := sin(t * 53.0) * sin(t * 37.0 + 1.7)
-			if n > 0.82:
+			if n > 0.82 and battery > 0.0:
 				energy *= 0.15
 			energy *= lerpf(0.45, 1.0, battery / 25.0)
 	spot.light_energy = lerpf(spot.light_energy, energy, 1.0 - exp(-18.0 * delta))
@@ -189,7 +196,8 @@ func _update_flashlight(delta: float) -> void:
 	dust.emitting = flashlight_on and active and not hidden
 
 func is_lit() -> bool:
-	return flashlight_on and battery > 0.0 and not hidden
+	# reserva fraca conta como luz (alcance curto via flashlight_range)
+	return flashlight_on and not hidden
 
 func eye_pos() -> Vector3:
 	return head.global_position

@@ -23,8 +23,14 @@ func setup(c: Camera3D, h: Node, a: Node, m: Node, w: Node, p: Node) -> void:
 	world = w
 	player = p
 
+func _sfx(sname: String, vol := 0.0) -> void:
+	if not skip_requested and audio:
+		audio.play(sname, vol)
+
 func skip() -> void:
 	skip_requested = true
+	if audio and audio.has_method("stop_all"):
+		audio.stop_all()  # Pular corta os áudios já disparados
 	if current_tween and current_tween.is_valid():
 		# NÃO matar o tween: quem espera o sinal finished ficaria preso.
 		current_tween.set_speed_scale(60.0)
@@ -33,8 +39,8 @@ func _shot(from: Vector3, to: Vector3, look_from: Vector3, look_to: Vector3,
 		dur: float, subtitle: String) -> void:
 	if skip_requested:
 		return
-	# tempo de leitura garantido: legenda longa = plano mais longo
-	dur = maxf(dur, subtitle.length() / 15.0 + 1.4)
+	# ~30% mais curto que antes, ainda legível: len/20 + 0,9s
+	dur = clampf(subtitle.length() / 20.0 + 0.9, 2.3, 5.0)
 	hud.set_subtitle(subtitle)
 	cam.global_position = from
 	cam.look_at(look_from, _safe_up(from, look_from))
@@ -80,7 +86,7 @@ func _end() -> void:
 # ------------------------------------------------------------------ cenas
 func abertura() -> void:
 	_begin()
-	monster.stop()
+	monster.set_dormant()
 	monster.teleport(Vector3(-19.5, 0, 0), -PI / 2)
 	hud.set_fade(1.0)
 	hud.fade(0.0, 1.6)
@@ -93,7 +99,7 @@ func abertura() -> void:
 		Vector3(-15.5, 1.0, -6.8), Vector3(-15.8, 1.0, -5.6), 4.2,
 		"O sanatório está abandonado há anos. Mas alguém deixou uma lanterna na sua cama.")
 	# plano 3: corredor escuro pela porta, luz de emergência
-	audio.play("whisper", -6.0)
+	_sfx("whisper", -6.0)
 	await _shot(Vector3(-16.0, 1.6, -3.4), Vector3(-16.0, 1.6, -2.2),
 		Vector3(-16.0, 1.4, 2.0), Vector3(-10.0, 1.4, 0.0), 4.4,
 		"Sem energia, o elevador não funciona. Você precisa de 3 fusíveis para religar o prédio.")
@@ -105,16 +111,18 @@ func apresentacao_monstro() -> void:
 	_begin()
 	# monstro parado no fim do corredor, bem enquadrado e iluminado
 	monster.stop()
+	monster.visible = true
+	monster.anim_suspended = false
 	monster.teleport(Vector3(14.5, 0, 0), PI / 2)
 	monster.active = true
 	monster.state = monster.State.IDLE
-	audio.play("sting", -2.0)
+	_sfx("sting", -2.0)
 	hud.set_fade(0.0)
 	await _shot(Vector3(7.5, 1.65, 0), Vector3(8.6, 1.65, 0),
 		Vector3(14.5, 1.6, 0), Vector3(14.5, 1.7, 0), 4.6,
 		"Então você vê. Alto demais. Magro demais. De jaleco rasgado, olhando para você.")
 	monster.scripted_walk_to(Vector3(11.5, 0, 0), 0.85)
-	audio.play("breath", -4.0)
+	_sfx("breath", -4.0)
 	await _shot(Vector3(8.6, 1.65, 0.9), Vector3(8.4, 1.6, 1.1),
 		Vector3(13.0, 1.7, 0), Vector3(11.5, 1.75, 0), 4.8,
 		"Ele só se move quando você não está olhando. Não tire os olhos dele. Nunca vire as costas.")
@@ -126,16 +134,16 @@ func apresentacao_monstro() -> void:
 func energia_restaurada() -> void:
 	_begin()
 	monster.stop()
-	audio.play("power", 0.0)
+	_sfx("power", 0.0)
 	await _shot(Vector3(-17.6, 1.7, 3.4), Vector3(-17.2, 1.7, 3.8),
 		Vector3(-19.7, 1.5, 5.0), Vector3(-19.7, 1.6, 5.0), 3.4,
 		"O painel acende. Em algum lugar do prédio, máquinas velhas voltam a respirar.")
 	world.set_power(true)
-	audio.play("ding", -8.0)
+	_sfx("ding", -8.0)
 	await _shot(Vector3(-16.0, 1.65, 1.2), Vector3(-16.0, 1.65, -0.6),
 		Vector3(-6.0, 1.5, 0), Vector3(4.0, 1.5, 0), 4.6,
 		"As luzes voltaram. O elevador também... mas ele precisa da chave, que fica na Enfermaria.")
-	audio.play("whisper", -4.0)
+	_sfx("whisper", -4.0)
 	hud.fade(1.0, 0.5)
 	await _wait(0.55)
 	_end()
@@ -143,12 +151,14 @@ func energia_restaurada() -> void:
 func flashback() -> void:
 	_begin()
 	monster.stop()
+	monster.visible = true
+	monster.anim_suspended = false
 	monster.teleport(Vector3(-6.6, 0, 6.2), PI)
 	monster.active = true
 	monster.state = monster.State.IDLE
 	hud.set_fade(1.0)
 	hud.fade(0.0, 1.2)
-	audio.play("whisper", -2.0)
+	_sfx("whisper", -2.0)
 	await _shot(Vector3(-6.6, 1.7, 3.0), Vector3(-6.6, 1.65, 3.9),
 		Vector3(-6.6, 1.6, 6.2), Vector3(-6.6, 1.75, 6.2), 5.0,
 		"Flashback: Quarto 102. O Paciente 33 nunca dormia. Ele ficava em pé, encarando a porta.")
@@ -156,7 +166,7 @@ func flashback() -> void:
 	await _shot(Vector3(-8.6, 1.6, 4.4), Vector3(-8.4, 1.6, 4.6),
 		Vector3(-6.6, 1.7, 5.6), Vector3(-6.6, 1.75, 4.6), 5.0,
 		"Os médicos diziam: 'não olhem para ele'. Uma noite, um enfermeiro olhou. E depois virou as costas.")
-	audio.play("sting", -4.0)
+	_sfx("sting", -4.0)
 	await _shot(Vector3(-6.6, 1.6, 3.2), Vector3(-6.6, 1.6, 3.5),
 		Vector3(-6.6, 1.85, 4.6), Vector3(-6.6, 1.9, 4.6), 3.8,
 		"Você entende agora: o Paciente 33 ainda está aqui. E ele sabe que você acordou.")
@@ -168,6 +178,8 @@ func flashback() -> void:
 func final_elevador() -> void:
 	_begin()
 	monster.stop()
+	monster.visible = true
+	monster.anim_suspended = false
 	monster.teleport(Vector3(12.0, 0, 0), -PI / 2)
 	monster.active = true
 	monster.state = monster.State.IDLE
@@ -176,7 +188,7 @@ func final_elevador() -> void:
 		Vector3(17.0, 1.5, 0), Vector3(15.0, 1.6, 0), 3.8,
 		"Você entra no elevador e aperta o botão. Lá fora, no corredor, algo se levanta.")
 	monster.scripted_walk_to(Vector3(18.6, 0, 0), 2.6)
-	audio.play("scream", -6.0)
+	_sfx("scream", -6.0)
 	await _shot(Vector3(21.6, 1.65, 0.4), Vector3(21.8, 1.65, 0.2),
 		Vector3(16.0, 1.7, 0), Vector3(18.6, 1.8, 0), 3.2,
 		"Ele corre. As portas começam a fechar. Não olhe para trás. NÃO OLHE PARA TRÁS.")
@@ -187,7 +199,7 @@ func final_elevador() -> void:
 	if skip_requested:
 		tw.set_speed_scale(60.0)
 	await tw.finished
-	audio.play("locker", -2.0)
+	_sfx("locker", -2.0)
 	hud.set_subtitle("As portas fecham no último instante. O elevador desce.")
 	await _wait(2.6)
 	monster.stop()

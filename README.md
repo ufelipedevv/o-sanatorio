@@ -108,7 +108,14 @@ O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
   posicionais, grito de jumpscare refeito, visão pelas frestas do armário
   + graça ao sair, seta de objetivo discreta/opcional, cutscenes com tempo
   de leitura e letterbox, MultiMesh na geometria repetida, sangue/papel de
-  borda irregular *(build atual, versão bem visível no menu)*
+  borda irregular
+- **v0.5** — correções do relatório do Game Tester: elevador entrável e
+  jogo zerável de ponta a ponta, colisão das camas/props GLB nos lugares
+  certos, monstro anti-travamento e só caça após a apresentação, checkpoint
+  na chave + save persistente com Continuar, jumpscare encarando a câmera,
+  pilha com reserva que ainda congela, audição sem telepatia, interação com
+  linha de visão, cutscenes ~30% mais curtas, pausa completa com volume
+  *(build atual, versão bem visível no menu)*
 - **v1.0** — completa: modelo riggado quando o Felipe conseguir gerar,
   performance comprovada no moto g05
 Cada build publica no mesmo link do GitHub Pages, atualizando a versão no menu.

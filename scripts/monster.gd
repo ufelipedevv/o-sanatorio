@@ -43,6 +43,14 @@ var shader_mats: Array[ShaderMaterial] = []
 var sway_smooth := 0.0
 var accel_lean := 0.0
 var prev_speed := 0.0
+var introduced := false  # só caça depois da cutscene de apresentação
+var anim_suspended := false  # jumpscare/menu: _animate não sobrescreve
+var heard_close_timer := 0.0  # ouviu de perto: pode capturar em patrulha/busca
+var stuck_timer := 0.0
+var stuck_anchor := Vector3.ZERO
+var detour_timer := 0.0
+var detour_side := 1.0
+var stuck_count := 0
 
 func _ready() -> void:
 	rng.seed = 33
@@ -138,9 +146,23 @@ func teleport(pos: Vector3, yaw: float) -> void:
 	path.clear()
 
 func start_patrol() -> void:
+	# patrulhar = já apresentado: visível, caçando, animação procedural on
+	introduced = true
+	anim_suspended = false
+	visible = true
 	active = true
 	state = State.PATROL
+	stuck_timer = 0.0
+	stuck_anchor = global_position
 	_pick_patrol_target()
+
+func set_dormant() -> void:
+	# antes da apresentação: inativo e oculto, sem caçar nem capturar
+	introduced = false
+	active = false
+	state = State.IDLE
+	velocity = Vector3.ZERO
+	visible = false
 
 func stop() -> void:
 	active = false
@@ -154,21 +176,29 @@ func scripted_walk_to(pos: Vector3, speed: float) -> void:
 	active = true
 
 func hear_noise(pos: Vector3, level: float) -> void:
-	if not active or state in [State.FROZEN, State.SCRIPTED, State.JUMPSCARE]:
+	if not introduced or not active or state in [State.FROZEN, State.SCRIPTED, State.JUMPSCARE]:
 		return
 	var dist := global_position.distance_to(pos)
-	if level >= 0.9 and dist < 20.0:
-		last_seen = pos
-		has_last_seen = true
-		state = State.HUNT
-		repath_timer = 0.0
-	elif level >= 0.4 and dist < 9.0:
-		last_seen = pos
-		has_last_seen = true
-		if state == State.PATROL:
-			state = State.SEARCH
-			search_timer = 4.0
-			repath_timer = 0.0
+	# correndo: ouve até ~13m (não 20) e com erro que cresce com a
+	# distância — ele vai pra REGIÃO do barulho, não pra posição exata
+	# através das paredes. Andando: só de perto.
+	var heard := (level >= 0.9 and dist < 13.0) or (level >= 0.4 and dist < 6.5)
+	if not heard:
+		return
+	if dist < 5.0:
+		heard_close_timer = 2.5
+	var err := clampf((dist - 3.0) * 0.38, 0.0, 3.6)
+	var approx := pos + Vector3(rng.randf_range(-err, err), 0, rng.randf_range(-err, err))
+	approx.x = clampf(approx.x, -19.3, 19.3)
+	approx.z = clampf(approx.z, -7.3, 7.3)
+	last_seen = approx
+	has_last_seen = true
+	if level >= 0.9 and dist < 6.0:
+		state = State.HUNT  # corrida colada nele: aí sim persegue
+	else:
+		state = State.SEARCH
+		search_timer = 5.0
+	repath_timer = 0.0
 
 func _pick_patrol_target() -> void:
 	if world == null:
@@ -198,7 +228,8 @@ func _player_visible() -> Dictionary:
 	var hit := space.intersect_ray(query)
 	var los := hit.is_empty()
 	# jogador encarando o monstro com a lanterna acesa
-	if los and dot > 0.86 and dist < 18.0 and player.is_lit():
+	var lit_range: float = player.flashlight_range() if player.has_method("flashlight_range") else 18.0
+	if los and dot > 0.86 and dist < lit_range and player.is_lit():
 		result.stared = true
 	# monstro percebe o jogador: perto, ou lanterna acesa em direção a ele, ou muito perto no escuro
 	var detect_range := 15.0 if player.is_lit() else 4.5
@@ -207,7 +238,7 @@ func _player_visible() -> Dictionary:
 	var facing := -global_transform.basis.z
 	var to_player := (eye - chest).normalized()
 	var in_fov := facing.dot(to_player) > 0.15 or dist < 3.2
-	if los and dist < detect_range and in_fov:
+	if introduced and los and dist < detect_range and in_fov:
 		result.seen = true
 	return result
 
@@ -215,6 +246,10 @@ func _physics_process(delta: float) -> void:
 	if player == null:
 		return
 	grace_timer = maxf(0.0, grace_timer - delta)
+	heard_close_timer = maxf(0.0, heard_close_timer - delta)
+	detour_timer = maxf(0.0, detour_timer - delta)
+	if not introduced and state in [State.PATROL, State.HUNT, State.SEARCH, State.FROZEN]:
+		state = State.IDLE
 	var vis := _player_visible()
 	var desired_speed := 0.0
 	var move_dir := Vector3.ZERO
@@ -225,7 +260,7 @@ func _physics_process(delta: float) -> void:
 				if vis.seen:
 					state = State.HUNT
 					repath_timer = 0.0
-				elif path.is_empty() or global_position.distance_to(target_pos) < 0.9:
+				elif detour_timer <= 0.0 and (path.is_empty() or global_position.distance_to(target_pos) < 0.9):
 					_pick_patrol_target()
 			State.HUNT:
 				if vis.stared:
@@ -237,7 +272,7 @@ func _physics_process(delta: float) -> void:
 						has_last_seen = true
 						search_timer = 6.0
 					repath_timer -= delta
-					if repath_timer <= 0.0 and has_last_seen:
+					if repath_timer <= 0.0 and has_last_seen and detour_timer <= 0.0:
 						repath_timer = 0.45
 						path = world.find_path(global_position, last_seen)
 					if not vis.seen:
@@ -259,7 +294,7 @@ func _physics_process(delta: float) -> void:
 					repath_timer = 0.0
 				else:
 					search_timer -= delta
-					if path.is_empty() or global_position.distance_to(target_pos) < 0.9:
+					if detour_timer <= 0.0 and (path.is_empty() or global_position.distance_to(target_pos) < 0.9):
 						_pick_patrol_target()
 					if search_timer <= 0.0:
 						state = State.PATROL
@@ -279,8 +314,12 @@ func _physics_process(delta: float) -> void:
 			move_dir = Vector3(tgt.x - global_position.x, 0, tgt.z - global_position.z)
 			if move_dir.length() > 0.05:
 				move_dir = move_dir.normalized()
-		# captura
-		if state in [State.HUNT, State.PATROL, State.SEARCH] and not player.hidden and grace_timer <= 0.0:
+		# captura: nunca antes da apresentação; em patrulha/busca só se
+		# ele viu o jogador ou ouviu o barulho de perto (não encostou cego)
+		var can_capture: bool = introduced and not player.hidden and grace_timer <= 0.0 and \
+			(state == State.HUNT or ((state == State.PATROL or state == State.SEARCH) \
+				and (bool(vis.seen) or heard_close_timer > 0.0)))
+		if can_capture:
 			if global_position.distance_to(player.global_position) < 1.25:
 				state = State.JUMPSCARE
 				caught_player.emit()
@@ -291,6 +330,7 @@ func _physics_process(delta: float) -> void:
 	velocity.y = -4.0
 	if active or state == State.SCRIPTED:
 		move_and_slide()
+	_check_stuck(delta, desired_speed, move_dir)
 	# orientação suave na direção do movimento (ou encarando o jogador congelado)
 	var want_yaw := facing_yaw
 	if move_dir.length() > 0.05 and speed_smooth > 0.15:
@@ -301,6 +341,50 @@ func _physics_process(delta: float) -> void:
 	facing_yaw = lerp_angle(facing_yaw, want_yaw, 1.0 - exp(-5.0 * delta))
 	rotation.y = facing_yaw
 	_animate(delta, vis)
+
+func _check_stuck(delta: float, desired_speed: float, move_dir: Vector3) -> void:
+	# anti-travamento: querendo andar e andando <0,3m em 1s = preso em
+	# móvel/parede -> desvia por waypoint lateral e repica o caminho
+	if not active or desired_speed < 0.5 or state not in [State.PATROL, State.HUNT, State.SEARCH]:
+		stuck_timer = 0.0
+		stuck_anchor = global_position
+		return
+	stuck_timer += delta
+	if stuck_timer < 1.0:
+		return
+	var moved := Vector2(global_position.x - stuck_anchor.x,
+		global_position.z - stuck_anchor.z).length()
+	stuck_timer = 0.0
+	stuck_anchor = global_position
+	if moved >= 0.3:
+		stuck_count = 0
+		return
+	stuck_count += 1
+	detour_side = -detour_side
+	detour_timer = 1.4
+	var goal: Vector3 = last_seen if (state == State.HUNT and has_last_seen) else target_pos
+	var to_goal := Vector3(goal.x - global_position.x, 0, goal.z - global_position.z)
+	var fwd := move_dir if move_dir.length() > 0.05 else \
+		(to_goal.normalized() if to_goal.length() > 0.05 else -global_transform.basis.z)
+	var side := Vector3(-fwd.z, 0, fwd.x) * detour_side
+	var waypoint := global_position + side * 1.7 + fwd * 0.5
+	waypoint.x = clampf(waypoint.x, -19.3, 19.3)
+	waypoint.z = clampf(waypoint.z, -7.3, 7.3)
+	waypoint.y = 0.0
+	if stuck_count >= 3 and world:
+		# preso de vez: volta pro nó de navegação mais próximo e repica
+		# alvo (patrulha/busca) — nunca congelado encostado em móvel
+		stuck_count = 0
+		var node_pos: Vector3 = world.nav_nodes[world._nearest_nav(global_position)]
+		global_position = Vector3(node_pos.x, global_position.y, node_pos.z)
+		prev_pos = global_position
+		if state != State.HUNT:
+			_pick_patrol_target()
+			return
+	path = [waypoint]
+	if world:
+		path.append_array(world.find_path(waypoint, goal))
+	repath_timer = 0.0
 
 func _play_rigged_anim() -> void:
 	# Troca fácil pra modelo riggado: se houver AnimationPlayer com
@@ -321,6 +405,11 @@ func _play_rigged_anim() -> void:
 			return
 
 func _animate(delta: float, vis: Dictionary) -> void:
+	if anim_suspended:
+		# jumpscare/menu mandam no model_root (tremor/respiração externos);
+		# só mantém prev_pos em dia pra não pular a fase ao voltar
+		prev_pos = global_position
+		return
 	_play_rigged_anim()
 	var t := Time.get_ticks_msec() / 1000.0
 	var speed_ratio := clampf(speed_smooth / 3.4, 0.0, 1.3)

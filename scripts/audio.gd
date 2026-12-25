@@ -61,6 +61,20 @@ func play(name: String, volume_db := 0.0, pitch := 1.0) -> void:
 			p.play()
 			return
 
+func stop_all() -> void:
+	# corta efeitos disparados (Pular cutscene); ambiente continua
+	for p in players:
+		p.stop()
+	for p3 in players3d:
+		p3.stop()
+	heart_player.stop()
+	heart_interval = 0.0
+
+func set_volume_percent(pct: float) -> void:
+	var v := clampf(pct, 0.0, 100.0) / 100.0
+	AudioServer.set_bus_mute(0, v <= 0.001)
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(v, 0.001)))
+
 func play_at(sname: String, pos: Vector3, volume_db := 0.0, pitch := 1.0) -> void:
 	# som posicional: volume/direção vêm da distância até a câmera
 	if not streams.has(sname):

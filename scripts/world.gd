@@ -112,14 +112,16 @@ func box(parent: Node, pos: Vector3, size: Vector3, mat: Material, collide := tr
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 	if collide:
+		# corpo FILHO do mesh: acompanha posição/rotação do mesh e do grupo.
+		# (Antes era irmão: porta do elevador abria e a colisão ficava
+		# bloqueando o vão; prop girado colidia sem girar.)
 		var body := StaticBody3D.new()
 		var shape := CollisionShape3D.new()
 		var bs := BoxShape3D.new()
 		bs.size = size
 		shape.shape = bs
 		body.add_child(shape)
-		body.position = pos
-		parent.add_child(body)
+		mi.add_child(body)
 	return mi
 
 func cyl(parent: Node, pos: Vector3, radius: float, height: float, mat: Material, rot := Vector3.ZERO) -> MeshInstance3D:
@@ -377,17 +379,26 @@ func _try_prop_glb(name: String, pos: Vector3, rot_y: float) -> bool:
 	print("Prop GLB carregado: ", name)
 	return true
 
+func _prop_collision(pos: Vector3, rot_y: float, size: Vector3, kind: String) -> StaticBody3D:
+	# corpo NA posição/rotação do prop, forma LOCAL (antes a forma levava a
+	# posição do mundo e a rotação girava em torno da origem do mapa)
+	var body := StaticBody3D.new()
+	body.name = "PropCollision_" + kind
+	body.set_meta("prop_kind", kind)
+	body.position = pos
+	body.rotation.y = rot_y
+	var shape := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	shape.shape = bs
+	shape.position = Vector3(0, size.y / 2.0, 0)
+	body.add_child(shape)
+	add_child(body)
+	return body
+
 func _bed(pos: Vector3, rot_y: float, bloody := false) -> void:
 	if _try_prop_glb("cama", pos, rot_y):
-		var body := StaticBody3D.new()
-		var shape := CollisionShape3D.new()
-		var bs := BoxShape3D.new()
-		bs.size = Vector3(2.1, 0.9, 0.95)
-		shape.shape = bs
-		shape.position = pos + Vector3(0, 0.45, 0)
-		body.add_child(shape)
-		body.rotation.y = rot_y
-		add_child(body)
+		_prop_collision(pos, rot_y, Vector3(2.1, 0.9, 0.95), "cama")
 		return
 	var g := Node3D.new()
 	g.position = pos
@@ -413,6 +424,8 @@ func _bed(pos: Vector3, rot_y: float, bloody := false) -> void:
 	shape.shape = bs
 	shape.position.y = 0.45
 	body.add_child(shape)
+	body.name = "PropCollision_cama"
+	body.set_meta("prop_kind", "cama")
 	g.add_child(body)
 
 func _locker(pos: Vector3, rot_y: float) -> void:
@@ -473,7 +486,8 @@ func _build_rooms() -> void:
 		box(self, Vector3(13.6, 0.5 + k * 0.55, 4.2), Vector3(0.7, 0.5, 1.6), mats.metal)
 	# Morgue: parede de gavetas procedural (o GLB do Felipe e um armario
 	# baixo de gavetinhas, entra como movel extra) + mesas de autopsia
-	_try_prop_glb("gavetas_morgue", Vector3(13.55, 0, -5.6), -PI / 2)
+	if _try_prop_glb("gavetas_morgue", Vector3(13.55, 0, -5.6), -PI / 2):
+		_prop_collision(Vector3(13.55, 0, -5.6), -PI / 2, Vector3(1.5, 0.8, 0.6), "gavetas_morgue")
 	var morgue_glb := false
 	if not morgue_glb:
 		# banco de gavetas: visual em MultiMesh, colisão única
@@ -498,7 +512,9 @@ func _build_rooms() -> void:
 				Vector3(1.05, 0.68, 0.85))
 			_queue_box(mats.dark, Vector3(7.0 + k * 1.15, 0.45 + row * 0.75, -7.1 + open_amt),
 				Vector3(0.4, 0.05, 0.05))
-	if not _try_prop_glb("mesa_cirurgia", Vector3(9.0, 0, -4.6), 0.0):
+	if _try_prop_glb("mesa_cirurgia", Vector3(9.0, 0, -4.6), 0.0):
+		_prop_collision(Vector3(9.0, 0, -4.6), 0.0, Vector3(2.0, 0.95, 0.85), "mesa_cirurgia")
+	else:
 		_table(Vector3(9.0, 0, -4.6), 0, mats.metal)
 		box(self, Vector3(9.0, 0.92, -4.6), Vector3(1.7, 0.16, 0.6), mats.sheet, false)
 	_table(Vector3(12.2, 0, -4.6), 0.1, mats.metal)
@@ -561,6 +577,7 @@ func _window(pos: Vector3, rot_y: float) -> void:
 
 func _wheelchair(pos: Vector3, rot_y: float) -> void:
 	if _try_prop_glb("cadeira_rodas", pos, rot_y):
+		_prop_collision(pos, rot_y, Vector3(0.8, 1.0, 0.65), "cadeira_rodas")
 		return
 	var g := Node3D.new()
 	g.position = pos
@@ -626,7 +643,7 @@ func _build_lights() -> void:
 func set_power(on: bool) -> void:
 	power_on = on
 	for e in ceiling_lights:
-		e.light.light_energy = e.energy if on else 0.0
+		e.light.light_energy = e.energy * 0.78 if on else 0.0
 		e.light.visible = on
 	if bulb_mmi:
 		bulb_mmi.material_override = mats.lamp_on if on else mats.lamp_off
@@ -641,7 +658,7 @@ func _process(_delta: float) -> void:
 	for e in flicker_lights:
 		var n := sin(t * 47.0 + e.seed) * sin(t * 31.0 + e.seed * 2.0)
 		var drop := 0.25 if n > 0.86 else 1.0
-		e.light.light_energy = e.energy * drop * (0.92 + 0.08 * sin(t * 90.0 + e.seed))
+		e.light.light_energy = e.energy * 0.78 * drop * (0.92 + 0.08 * sin(t * 90.0 + e.seed))
 
 # ---------------------------------------------------------------- itens
 func _item(id: String, kind: String, pos: Vector3, label: String, build: Callable) -> void:
@@ -675,6 +692,8 @@ func _build_items() -> void:
 	_item("bat2", "battery", Vector3(12.4, 0.95, 6.6), "Pegar pilha", bat_build)
 	_item("bat3", "battery", Vector3(-13.0, 0.35, 1.4), "Pegar pilha", bat_build)
 	_item("bat4", "battery", Vector3(16.5, 0.35, -1.4), "Pegar pilha", bat_build)
+	_item("bat5", "battery", Vector3(7.2, 1.0, 3.2), "Pegar pilha", bat_build)
+	_item("bat6", "battery", Vector3(-15.5, 1.45, 7.0), "Pegar pilha", bat_build)
 	# botão do elevador
 	interactables.append({"id": "elevator", "kind": "elevator", "node": null,
 		"pos": Vector3(19.6, 1.3, 1.6), "label": "Chamar o elevador", "taken": false})
@@ -687,7 +706,19 @@ func animate_items(t: float) -> void:
 			it.node.position.y = it.base_y + sin(t * 2.2 + it.phase) * 0.05
 			it.node.rotation.y = t * 1.4 + it.phase
 
+func respawn_batteries() -> int:
+	# pilhas voltam com o tempo: lanterna nunca fica sem recurso pra sempre
+	var n := 0
+	for it in interactables:
+		if it.kind == "battery" and it.taken:
+			it.taken = false
+			if it.node:
+				it.node.visible = true
+			n += 1
+	return n
+
 func open_elevator(amount: float) -> void:
+	amount = clampf(amount, 0.0, 1.0)
 	# amount 0 fechado, 1 aberto
 	elevator_doors[0].position.z = -0.5 - amount * 0.92
 	elevator_doors[1].position.z = 0.5 + amount * 0.92
