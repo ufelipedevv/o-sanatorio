@@ -97,6 +97,10 @@ O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
   girado agora é dimensionado e centrado pela área realmente visível da
   página (`visualViewport`, já descontando a barra do navegador), sem
   corte e sem metade preta; recalcula em resize/orientação/fullscreen
+- **v0.3.5** — só horizontal em TODAS as telas e momentos: trava de
+  rotação já no CSS do shell (canvas, carregamento e avisos nascem
+  deitados desde o primeiro desenho, antes do JavaScript), sem piscar
+  em vertical ao abrir, girar o aparelho ou entrar/sair da tela cheia
   *(build atual, versão bem visível no menu)*
 - **v1.0** — completa: modelo riggado, props GLB, performance comprovada no moto g05
 Cada build publica no mesmo link do GitHub Pages, atualizando a versão no menu.

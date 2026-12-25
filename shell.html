@@ -94,6 +94,46 @@ body {
 	text-align: center;
 	z-index: 1;
 }
+
+/* Trava anti-vertical já no CSS, ANTES de qualquer JavaScript rodar:
+   desde o primeiro desenho da página, canvas, tela de carregamento e
+   aviso nascem deitados. Com o celular em pé, giram 90° e preenchem a
+   tela; deitado, preenchem sem girar. Nenhuma tela aparece em vertical,
+   nem por um instante. O JS depois refina tamanho/posição exatos pela
+   área visível (visualViewport), sobrescrevendo estas medidas. */
+html, body {
+	width: 100%;
+	height: 100%;
+	background-color: black;
+}
+#canvas, #status {
+	position: fixed;
+	left: 50%;
+	top: 50%;
+	right: auto;
+	bottom: auto;
+	width: 100dvw;
+	height: 100dvh;
+	transform: translate(-50%, -50%);
+	transform-origin: center center;
+}
+noscript {
+	position: fixed;
+	left: 50%;
+	top: 50%;
+	transform: translate(-50%, -50%);
+	white-space: nowrap;
+}
+@media (orientation: portrait) {
+	#canvas, #status {
+		width: 100dvh;
+		height: 100dvw;
+		transform: translate(-50%, -50%) rotate(90deg);
+	}
+	noscript {
+		transform: translate(-50%, -50%) rotate(90deg);
+	}
+}
 		</style>
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>

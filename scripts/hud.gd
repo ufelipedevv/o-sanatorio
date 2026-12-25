@@ -331,7 +331,7 @@ func _build_menu() -> void:
 		else:
 			_entrar_tela_cheia_horizontal())
 	box.add_child(fs)
-	var version := _label("v0.3.4 — só horizontal, sem corte mesmo sem tela cheia", 26, Color(1.0, 0.85, 0.35))
+	var version := _label("v0.3.5 — só horizontal, nenhuma tela em vertical", 26, Color(1.0, 0.85, 0.35))
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(version)
 	var controls := _label("Celular: joystick + arrastar pra olhar\nPC: WASD + mouse · Shift corre · C agacha · E interage · F lanterna", 21, Color(0.72, 0.72, 0.7))
