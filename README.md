@@ -125,6 +125,16 @@ O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
   tela "Vire o celular" (ícone animado) e o jogo pausa sem perder
   estado; deitado, some sozinha e joga em tela cheia sem barra do
   navegador. Isso substitui a regra dos 90° só neste jogo web.
+- **v0.6.1** — elevador corrigido de verdade (o Felipe ficou preso no
+  "chamar elevador" na v0.5: o prompt do item era reescrito a cada
+  frame e apagava qualquer resposta — "sem energia", "precisa da
+  chave", "abriu, entre!"). Agora o elevador tem etapas claras
+  (Chamar → Aguarde… → Entre no elevador!), mensagens com prioridade
+  que não são apagadas, área de toque generosa sem precisar mirar no
+  botão lateral, e o prompt "chamar" some pra sempre depois de abrir.
+  Qualidade Automática em 5 degraus finos reagindo antes de cair
+  abaixo de 30 FPS (janela curta + média móvel, cooldown pra não
+  piscar). Teste de integração cobre o fluxo pelo toque no MÃO.
   *(build atual, versão bem visível no menu)*
 - **v1.0** — completa: modelo riggado quando o Felipe conseguir gerar,
   performance comprovada no moto g05

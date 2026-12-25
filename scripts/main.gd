@@ -35,12 +35,18 @@ var near_item: Dictionary = {}
 var hidden_locker: Dictionary = {}
 var pre_hide_pos := Vector3.ZERO
 var quality_mode := 0
-var quality_level := 1  # 1 alto 2 médio 3 baixo (efetivo)
+var quality_level := 1  # degrau efetivo 1..5 (auto anda de degrau em degrau)
+var fps_ema := 60.0
+var quality_cooldown := 0.0
+var quality_up_streak := 0
 var fps_timer := 0.0
 var fps_accum := 0.0
 var fps_frames := 0
 var elevator_open_amount := 0.0
 var elevator_target := 0.0
+var elevator_state := 0  # 0 parado 1 chamado/aguardando 2 aberto
+var elevator_timer := 0.0
+var prompt_lock := 0.0  # mensagem importante não é apagada pelo prompt do item
 var menu_t := 0.0
 var shot_mode := ""
 var battery_respawn_timer := 0.0
@@ -121,7 +127,7 @@ func _ready() -> void:
 	cutscenes = CutscenesScript.new()
 	add_child(cutscenes)
 	cutscenes.setup(cine_cam, hud, audio, monster, world, player)
-	_apply_quality(2 if DisplayServer.is_touchscreen_available() else 1)
+	_apply_quality(3 if DisplayServer.is_touchscreen_available() else 1)
 	_load_settings()
 	hud.set_continue_available(_has_save())
 	hud.show_menu(true)
@@ -191,6 +197,9 @@ func _start_game() -> void:
 	world.open_elevator(0.0)
 	elevator_open_amount = 0.0
 	elevator_target = 0.0
+	elevator_state = 0
+	elevator_timer = 0.0
+	prompt_lock = 0.0
 	for it in world.interactables:
 		it.taken = false
 		if it.node:
@@ -272,15 +281,18 @@ func _next_fuse_pos() -> Vector3:
 # ---------------------------------------------------------------- interação
 func _nearest_interactable() -> Dictionary:
 	var best: Dictionary = {}
-	var bd := 2.3
+	var bd := 3.4
 	for it in world.interactables:
 		if it.taken:
 			continue
+		# elevador: área generosa pro toque (botão fica na lateral da porta)
+		var radius := 3.4 if it.kind == "elevator" else 2.3
 		var d: float = player.global_position.distance_to(it.pos)
-		if d < bd:
-			# precisa estar mais ou menos olhando
+		if d < bd and d < radius:
+			# precisa estar mais ou menos olhando (elevador dispensa:
+			# quem chega olhando pra porta não mira no botão lateral)
 			var to: Vector3 = (it.pos - player.eye_pos()).normalized()
-			if (player.look_dir().dot(to) > 0.25 or d < 1.1) and _has_line_of_sight(it.pos, d):
+			if (player.look_dir().dot(to) > 0.25 or d < 1.1 or it.kind == "elevator") and _has_line_of_sight(it.pos, d):
 				bd = d
 				best = it
 	return best
@@ -296,6 +308,13 @@ func _has_line_of_sight(target: Vector3, dist: float) -> bool:
 	if hit.is_empty():
 		return true
 	return eye.distance_to(hit.position) >= dist - 0.55
+
+func _msg(text: String, lock := 2.8) -> void:
+	# mensagem com prioridade: o prompt do item próximo NÃO apaga
+	# (era o bug do elevador: "Chamar o elevador" reescrito a cada
+	# frame escondia "sem energia"/"precisa da chave"/"abriu, entre!")
+	prompt_lock = lock
+	hud.set_prompt(text)
 
 func _try_interact() -> void:
 	if mode != Mode.PLAY:
@@ -313,7 +332,7 @@ func _try_interact() -> void:
 			fuses += 1
 			audio.play("pickup", -4.0)
 			_save_game()
-			hud.set_prompt("Você pegou um fusível (%d/3)" % fuses)
+			_msg("Você pegou um fusível (%d/3)" % fuses)
 			if fuses >= 3 and act == 1:
 				act = 2
 				checkpoint = {"act": 2, "pos": player.global_position, "yaw": player.yaw}
@@ -332,7 +351,7 @@ func _try_interact() -> void:
 			it.node.visible = false
 			player.battery = minf(100.0, player.battery + 55.0)
 			audio.play("pickup", -8.0)
-			hud.set_prompt("Pilha nova na lanterna.")
+			_msg("Pilha nova na lanterna.")
 		"key":
 			it.taken = true
 			it.node.visible = false
@@ -341,7 +360,7 @@ func _try_interact() -> void:
 			checkpoint = {"act": 2, "pos": Vector3(10.0, 0.1, 5.6), "yaw": PI}
 			audio.play("key", -4.0)
 			_save_game()
-			hud.set_prompt("Chave do elevador! Agora fuja.")
+			_msg("Chave do elevador! Agora fuja.")
 			if not flashback_done:
 				flashback_done = true
 				_play_cutscene("flashback", func() -> void:
@@ -353,9 +372,9 @@ func _try_interact() -> void:
 			_update_objective()
 		"panel":
 			if fuses_inserted >= 3:
-				hud.set_prompt("O painel já está ligado.")
+				_msg("O painel já está ligado.")
 			elif fuses <= fuses_inserted:
-				hud.set_prompt("Faltam fusíveis. Você tem %d de 3." % fuses)
+				_msg("Faltam fusíveis. Você tem %d de 3." % fuses)
 				audio.play("click", -6.0)
 			else:
 				fuses_inserted = fuses
@@ -373,24 +392,29 @@ func _try_interact() -> void:
 						_update_objective()
 						_enter_play())
 					return
-				hud.set_prompt("Fusível encaixado (%d/3)" % fuses_inserted)
+				_msg("Fusível encaixado (%d/3)" % fuses_inserted)
 				_update_objective()
 		"locker":
 			_enter_locker(it)
 		"elevator":
-			if not world.power_on:
-				hud.set_prompt("Sem energia. O elevador está morto.")
+			if elevator_state == 1:
+				_msg("Aguarde… o elevador está vindo.", 1.2)
+			elif elevator_state == 2:
+				_msg("Entre no elevador!", 1.5)
+			elif not world.power_on:
+				_msg("Sem energia. Religue o painel na Sala de Energia.")
 				audio.play("click", -6.0)
 			elif not has_key:
-				hud.set_prompt("Precisa da chave da Enfermaria.")
+				_msg("Trancado. Precisa da chave da Enfermaria.")
 				audio.play("click", -6.0)
 			else:
 				act = 3
 				checkpoint = {"act": 3, "pos": Vector3(18.4, 0.1, 0), "yaw": -PI / 2}
-				elevator_target = 1.0
+				elevator_state = 1
+				elevator_timer = 1.4
 				_save_game()
-				audio.play("ding", -4.0)
-				hud.set_prompt("O elevador abriu! Entre!")
+				audio.play("click", -4.0)
+				_msg("Elevador chamado. Aguarde…", 1.6)
 				_update_objective()
 
 func _enter_locker(it: Dictionary) -> void:
@@ -408,7 +432,7 @@ func _enter_locker(it: Dictionary) -> void:
 	player.set_view(player.hide_center_yaw, 0.0)
 	hud.set_locker_view(true)
 	audio.play("locker", -6.0)
-	hud.set_prompt("Escondido. Olhe pelas frestas. Mão/E para sair.")
+	_msg("Escondido. Olhe pelas frestas. Mão/E para sair.")
 
 func _exit_locker() -> void:
 	player.hidden = false
@@ -417,7 +441,7 @@ func _exit_locker() -> void:
 	hud.set_locker_view(false)
 	monster.grace_timer = 1.2  # 1s+ de graça: sem captura instantânea ao sair
 	audio.play("locker", -8.0)
-	hud.set_prompt("")
+	_msg("")
 
 func _on_caught() -> void:
 	if mode != Mode.PLAY:
@@ -617,6 +641,11 @@ func _continue_saved_game() -> void:
 		monster_introduced = true
 	elevator_target = 1.0 if act >= 3 else 0.0
 	elevator_open_amount = elevator_target
+	elevator_state = 2 if act >= 3 else 0
+	if act >= 3:
+		for it in world.interactables:
+			if it.kind == "elevator":
+				it.taken = true
 	world.open_elevator(elevator_open_amount)
 	var cp: Dictionary = data.get("checkpoint", {})
 	var pos_arr: Array = cp.get("pos", [-17.5, 0.1, -5.2])
@@ -657,43 +686,50 @@ func _load_settings() -> void:
 func _set_quality_mode(q: int) -> void:
 	quality_mode = q
 	if q > 0:
-		_apply_quality(q)
+		_apply_quality([1, 1, 3, 5][q])  # alto/médio/baixo manuais
 
 func _apply_quality(level: int) -> void:
-	quality_level = level
+	quality_level = clampi(level, 1, 5)
 	var vp := get_viewport()
-	match level:
-		1:  # alto
-			vp.scaling_3d_scale = 1.0
-			player.spot.shadow_enabled = true
-			player.dust.amount = 90
-			env.environment.fog_density = 0.028
-		2:  # médio
-			vp.scaling_3d_scale = 0.8
-			player.spot.shadow_enabled = true
-			player.dust.amount = 45
-			env.environment.fog_density = 0.034
-		3:  # baixo
-			vp.scaling_3d_scale = 0.62
-			player.spot.shadow_enabled = false
-			player.dust.amount = 18
-			env.environment.fog_density = 0.042
+	# degraus finos: resolução interna desce aos poucos, sombra da
+	# lanterna só cai nos degraus finais, poeira/névoa acompanham
+	var scales := [1.0, 0.88, 0.76, 0.64, 0.52]
+	var dusts := [90, 65, 45, 28, 16]
+	var fogs := [0.028, 0.031, 0.034, 0.038, 0.042]
+	vp.scaling_3d_scale = scales[quality_level - 1]
+	player.spot.shadow_enabled = quality_level <= 3
+	player.dust.amount = dusts[quality_level - 1]
+	env.environment.fog_density = fogs[quality_level - 1]
 
 func _auto_quality(delta: float) -> void:
+	# Reage ANTES de cair abaixo de 30: janela curta (1,2s) + média
+	# móvel; desce um degrau se a média encostar em 30,5. Pra subir
+	# exige folga de verdade (>45) em 3 janelas seguidas e respeita
+	# cooldown — sem piscar de qualidade toda hora.
 	if quality_mode != 0 or mode != Mode.PLAY:
 		return
+	quality_cooldown = maxf(0.0, quality_cooldown - delta)
 	fps_timer += delta
 	fps_accum += delta
 	fps_frames += 1
-	if fps_timer >= 2.5:
+	if fps_timer >= 1.2:
 		var fps := fps_frames / maxf(fps_accum, 0.001)
 		fps_timer = 0.0
 		fps_accum = 0.0
 		fps_frames = 0
-		if fps < 24.0 and quality_level < 3:
+		fps_ema = fps if fps_ema >= 59.0 else lerpf(fps_ema, fps, 0.55)
+		if fps_ema < 30.5 and quality_level < 5 and quality_cooldown <= 0.0:
 			_apply_quality(quality_level + 1)
-		elif fps > 52.0 and quality_level > 1:
-			_apply_quality(quality_level - 1)
+			quality_cooldown = 5.0
+			quality_up_streak = 0
+		elif fps_ema > 45.0 and quality_level > 1:
+			quality_up_streak += 1
+			if quality_up_streak >= 3 and quality_cooldown <= 0.0:
+				_apply_quality(quality_level - 1)
+				quality_cooldown = 12.0
+				quality_up_streak = 0
+		else:
+			quality_up_streak = 0
 
 # ---------------------------------------------------------------- loop
 func _process(delta: float) -> void:
@@ -705,6 +741,18 @@ func _process(delta: float) -> void:
 			battery_respawn_timer = 0.0
 			world.respawn_batteries()
 	_auto_quality(delta)
+	# elevador chamado -> abre depois de um instante (com ding)
+	if elevator_state == 1:
+		elevator_timer -= delta
+		if elevator_timer <= 0.0:
+			elevator_state = 2
+			elevator_target = 1.0
+			audio.play("ding", -4.0)
+			for it in world.interactables:
+				if it.kind == "elevator":
+					it.taken = true  # some o prompt "chamar" pra sempre
+			_msg("O elevador abriu! Entre!", 3.5)
+			_update_objective()
 	# elevador abrindo/fechando suave
 	if absf(elevator_open_amount - elevator_target) > 0.001:
 		elevator_open_amount = move_toward(elevator_open_amount, elevator_target, delta * 0.45)
@@ -718,8 +766,15 @@ func _process(delta: float) -> void:
 			monster.model_root.position.y = sin(menu_t * 1.15) * 0.012
 		Mode.PLAY:
 			near_item = _nearest_interactable()
-			if player.hidden:
+			prompt_lock = maxf(0.0, prompt_lock - delta)
+			if prompt_lock > 0.0:
+				pass  # mensagem importante na tela, não sobrescreve
+			elif player.hidden:
 				hud.set_prompt("Escondido no armário. Mão/E para sair.")
+			elif elevator_state == 1:
+				hud.set_prompt("Aguarde… o elevador está vindo")
+			elif elevator_state == 2 and act == 3:
+				hud.set_prompt("Entre no elevador!")
 			elif not near_item.is_empty():
 				hud.set_prompt(near_item.label if DisplayServer.is_touchscreen_available() else "[E] " + near_item.label)
 			# perigo: vinheta + batimento conforme distância
