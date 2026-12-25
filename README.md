@@ -83,6 +83,10 @@ O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
 - **v0.3.1** — correção urgente: botões respondem ao toque no celular
   (`emulate_mouse_from_touch` ligado; labels/barras não bloqueiam toque;
   toque nos botões não vira joystick/olhar) + botão Tela cheia no menu
-  *(build atual, versão visível no menu)*
+- **v0.3.2** — tocar em JOGAR entra em tela cheia de verdade (esconde a barra
+  do navegador) e trava a orientação em horizontal quando o navegador permite
+  (`screen.orientation.lock('landscape')`, com fallback silencioso); botão
+  Tela cheia do menu faz o mesmo; HTML com anti-cache pra não ficar preso em
+  versão velha *(build atual, versão bem visível no menu)*
 - **v1.0** — completa: modelo riggado, props GLB, performance comprovada no moto g05
 Cada build publica no mesmo link do GitHub Pages, atualizando a versão no menu.

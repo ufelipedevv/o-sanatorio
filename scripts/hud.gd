@@ -264,6 +264,42 @@ func _panel() -> VBoxContainer:
 	dim.visible = false
 	return box
 
+# Tela cheia de verdade no navegador (esconde a barra de pesquisa) + trava a
+# orientação em horizontal quando o navegador permite. Precisa ser chamado a
+# partir do toque do usuário (JOGAR / botão Tela cheia), senão o navegador recusa.
+# Se o lock de orientação falhar, o fullscreen já esconde a barra e o Felipe
+# vira o celular — falha silenciosa, sem travar o jogo.
+func _entrar_tela_cheia_horizontal() -> void:
+	if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_FULLSCREEN:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("""
+			(function () {
+				var travar = function () {
+					try {
+						if (screen.orientation && screen.orientation.lock) {
+							var p = screen.orientation.lock('landscape');
+							if (p && p.catch) p.catch(function () {});
+						}
+					} catch (e) {}
+				};
+				travar();
+				document.addEventListener('fullscreenchange', function () {
+					travar();
+					setTimeout(travar, 300);
+				});
+				setTimeout(travar, 500);
+				setTimeout(travar, 1200);
+			})();
+		""")
+
+func _sair_tela_cheia() -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("""
+			try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
+		""")
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+
 func _build_menu() -> void:
 	var box := _panel()
 	menu_panel = box.get_parent()
@@ -278,7 +314,9 @@ func _build_menu() -> void:
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(hint)
 	var play := _button("▶  JOGAR", 36)
-	play.pressed.connect(func() -> void: play_pressed.emit())
+	play.pressed.connect(func() -> void:
+		_entrar_tela_cheia_horizontal()
+		play_pressed.emit())
 	box.add_child(play)
 	var q := _button("Qualidade: Automático", 26)
 	q.pressed.connect(func() -> void:
@@ -289,11 +327,11 @@ func _build_menu() -> void:
 	var fs := _button("Tela cheia", 26)
 	fs.pressed.connect(func() -> void:
 		if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			_sair_tela_cheia()
 		else:
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN))
+			_entrar_tela_cheia_horizontal())
 	box.add_child(fs)
-	var version := _label("v0.3.1 — correção: botões respondem ao toque no celular", 20, Color(0.65, 0.68, 0.72))
+	var version := _label("v0.3.2 — JOGAR entra em tela cheia horizontal, sem barra do navegador", 26, Color(1.0, 0.85, 0.35))
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(version)
 	var controls := _label("Celular: joystick + arrastar pra olhar\nPC: WASD + mouse · Shift corre · C agacha · E interage · F lanterna", 21, Color(0.72, 0.72, 0.7))
@@ -350,6 +388,7 @@ func _build_end() -> void:
 	var b := _button("Jogar de novo", 30)
 	b.pressed.connect(func() -> void:
 		end_panel.visible = false
+		_entrar_tela_cheia_horizontal()
 		play_pressed.emit())
 	box.add_child(b)
 
