@@ -24,6 +24,39 @@ body {
 
 #canvas {
 	display: block;
+	position: fixed;
+	left: 50%;
+	top: 50%;
+	transform-origin: center center;
+}
+
+/* O jogo SÓ aparece na horizontal (regra do Felipe): com o celular em pé,
+   o canvas inteiro gira 90° e preenche a tela deitado, sem faixas pretas
+   e sem tela pedindo pra girar. Deitado, funciona normal. */
+@media (orientation: landscape) {
+	#canvas {
+		width: 100dvw !important;
+		height: 100dvh !important;
+		transform: translate(-50%, -50%);
+	}
+}
+
+@media (orientation: portrait) {
+	#canvas {
+		width: 100dvh !important;
+		height: 100dvw !important;
+		transform: translate(-50%, -50%) rotate(90deg);
+	}
+
+	#status {
+		left: 50%;
+		top: 50%;
+		right: auto;
+		bottom: auto;
+		width: 100dvh;
+		height: 100dvw;
+		transform: translate(-50%, -50%) rotate(90deg);
+	}
 }
 
 #canvas:focus {
@@ -99,6 +132,133 @@ body {
 			<div id="status-notice"></div>
 		</div>
 
+		<script>
+/* Horizontal forçado: com o celular em pé o canvas gira 90° via CSS.
+   Duas correções pra isso funcionar de verdade:
+   1) innerWidth/innerHeight trocados em retrato, pro Godot renderizar
+      em paisagem (canvas_resize_policy=2 lê essas medidas);
+   2) eventos de toque/mouse traduzidos, porque o Godot calcula a
+      posição pelo retângulo do canvas na tela (retrato), o que
+      transporia os toques depois da rotação. */
+(function () {
+	var root = document.documentElement;
+	function isPortrait() {
+		return root.clientHeight > root.clientWidth;
+	}
+	try {
+		Object.defineProperty(window, 'innerWidth', {
+			configurable: true,
+			get: function () { return isPortrait() ? root.clientHeight : root.clientWidth; }
+		});
+		Object.defineProperty(window, 'innerHeight', {
+			configurable: true,
+			get: function () { return isPortrait() ? root.clientWidth : root.clientHeight; }
+		});
+	} catch (e) { /* sem troca de medidas, a rotação visual continua */ }
+
+	var canvas = document.getElementById('canvas');
+
+	/* Ponto na tela (retrato) -> coordenadas falsas que fazem o Godot
+	   acertar o ponto girado: gx/gy são as coordenadas no jogo deitado
+	   (W = largura deitada = altura da tela, H = altura deitada =
+	   largura da tela), depois reescaladas pro retângulo retrato. */
+	function mapPoint(sx, sy) {
+		var rect = canvas.getBoundingClientRect();
+		var W = rect.height;
+		var H = rect.width;
+		var gx = W / 2 + (sy - rect.top - rect.height / 2);
+		var gy = H / 2 - (sx - rect.left - rect.width / 2);
+		return {
+			x: rect.left + (gx / W) * rect.width,
+			y: rect.top + (gy / H) * rect.height
+		};
+	}
+	window.__sanatorioMapPoint = mapPoint;
+
+	function retarget(e) {
+		if (!isPortrait() || e.__sanatorioFixed) {
+			return;
+		}
+		if (e.target !== canvas) {
+			return;
+		}
+		e.preventDefault();
+		e.stopPropagation();
+		e.stopImmediatePropagation();
+		var type = e.type;
+		var synthetic = null;
+		if (type.indexOf('touch') === 0) {
+			var makeTouch = function (t) {
+				var p = mapPoint(t.clientX, t.clientY);
+				return new Touch({
+					identifier: t.identifier,
+					target: canvas,
+					clientX: p.x,
+					clientY: p.y,
+					pageX: p.x,
+					pageY: p.y,
+					screenX: p.x,
+					screenY: p.y,
+					radiusX: t.radiusX || 1,
+					radiusY: t.radiusY || 1,
+					rotationAngle: t.rotationAngle || 0,
+					force: t.force || 1
+				});
+			};
+			var touches = Array.prototype.map.call(e.touches, makeTouch);
+			var changed = Array.prototype.map.call(e.changedTouches, makeTouch);
+			synthetic = new TouchEvent(type, {
+				touches: touches,
+				targetTouches: touches,
+				changedTouches: changed,
+				bubbles: true,
+				cancelable: true
+			});
+		} else if (type.indexOf('pointer') === 0) {
+			var pp = mapPoint(e.clientX, e.clientY);
+			synthetic = new PointerEvent(type, {
+				clientX: pp.x,
+				clientY: pp.y,
+				screenX: pp.x,
+				screenY: pp.y,
+				pointerId: e.pointerId,
+				pointerType: e.pointerType,
+				isPrimary: e.isPrimary,
+				button: e.button,
+				buttons: e.buttons,
+				bubbles: true,
+				cancelable: true
+			});
+		} else {
+			var mp = mapPoint(e.clientX, e.clientY);
+			var init = {
+				clientX: mp.x,
+				clientY: mp.y,
+				screenX: mp.x,
+				screenY: mp.y,
+				button: e.button,
+				buttons: e.buttons,
+				bubbles: true,
+				cancelable: true
+			};
+			synthetic = type === 'wheel'
+				? new WheelEvent(type, Object.assign(init, {
+					deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode
+				}))
+				: new MouseEvent(type, init);
+		}
+		synthetic.__sanatorioFixed = true;
+		canvas.dispatchEvent(synthetic);
+	}
+
+	['pointerdown', 'pointermove', 'pointerup', 'pointercancel',
+	 'mousedown', 'mousemove', 'mouseup', 'click', 'wheel',
+	 'touchstart', 'touchmove', 'touchend', 'touchcancel'
+	].forEach(function (type) {
+		window.addEventListener(type, retarget, { capture: true, passive: false });
+	});
+}());
+		</script>
 		<script src="index.js"></script>
 		<script>
 const GODOT_CONFIG = $GODOT_CONFIG;

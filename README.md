@@ -87,6 +87,12 @@ O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
   do navegador) e trava a orientação em horizontal quando o navegador permite
   (`screen.orientation.lock('landscape')`, com fallback silencioso); botão
   Tela cheia do menu faz o mesmo; HTML com anti-cache pra não ficar preso em
-  versão velha *(build atual, versão bem visível no menu)*
+  versão velha
+- **v0.3.3** — só horizontal, regra do Felipe: com o celular em pé, o jogo
+  inteiro gira 90° no shell HTML e preenche a tela deitado, sem ele precisar
+  girar o aparelho, sem faixas pretas e sem tela pedindo pra girar; toques,
+  botões e joystick acompanham a rotação (coordenadas traduzidas no shell);
+  tela cheia sem barra do navegador continua *(build atual, versão bem
+  visível no menu)*
 - **v1.0** — completa: modelo riggado, props GLB, performance comprovada no moto g05
 Cada build publica no mesmo link do GitHub Pages, atualizando a versão no menu.
