@@ -60,7 +60,7 @@ var pause_quality_btn: Button
 var volume_btn: Button
 var continue_save_btn: Button
 
-const BTN := 92.0
+const BTN := 96.0
 
 func _ready() -> void:
 	layer = 10
@@ -94,23 +94,37 @@ func _label(text: String, size: int, color := Color(0.92, 0.92, 0.88)) -> Label:
 	return l
 
 func _button(text: String, size := 30) -> Button:
+	# v0.7.1 (feedback do Felipe: "botões tão feios"): visual profissional
+	# de terror — fundo escuro translúcido, borda fina osso, cantos
+	# arredondados, sombra suave e brilho vermelho sangue ao tocar/ativar.
 	var b := Button.new()
 	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", size)
 	b.custom_minimum_size = Vector2(340, 64)
 	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0.08, 0.09, 0.10, 0.88)
-	normal.border_color = Color(0.55, 0.12, 0.10)
+	normal.bg_color = Color(0.04, 0.045, 0.055, 0.82)
+	normal.border_color = Color(0.85, 0.82, 0.72, 0.45)
 	normal.set_border_width_all(2)
-	normal.set_corner_radius_all(8)
+	normal.set_corner_radius_all(16)
+	normal.shadow_color = Color(0, 0, 0, 0.55)
+	normal.shadow_size = 6
+	normal.shadow_offset = Vector2(0, 3)
 	normal.content_margin_top = 10
 	normal.content_margin_bottom = 10
-	var hover := normal.duplicate()
-	hover.bg_color = Color(0.22, 0.06, 0.05, 0.95)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.13, 0.05, 0.05, 0.92)
+	hover.border_color = Color(0.92, 0.35, 0.28, 0.85)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(0.42, 0.07, 0.06, 0.94)
+	pressed.border_color = Color(1.0, 0.55, 0.42, 0.95)
 	b.add_theme_stylebox_override("normal", normal)
 	b.add_theme_stylebox_override("hover", hover)
-	b.add_theme_stylebox_override("pressed", hover)
-	b.add_theme_color_override("font_color", Color(0.93, 0.91, 0.86))
+	b.add_theme_stylebox_override("pressed", pressed)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.add_theme_color_override("font_color", Color(0.94, 0.92, 0.86))
+	b.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.90))
+	b.add_theme_color_override("font_pressed_color", Color(1.0, 0.98, 0.94))
 	return b
 
 func _build_vignette() -> void:
@@ -278,16 +292,32 @@ func _bar(pos: Vector2, color: Color) -> ProgressBar:
 	add_child(bar)
 	return bar
 
-func _touch_button(text: String, anchor: int, pos: Vector2) -> Button:
-	var b := _button(text, 30 if text.length() <= 2 else 19)
-	b.custom_minimum_size = Vector2(BTN, BTN)
-	b.size = Vector2(BTN, BTN)
+func _touch_button(text: String, anchor: int, pos: Vector2, diam := BTN) -> Button:
+	# círculo translúcido escuro, borda fina clara, ícone em cima e
+	# rótulo embaixo; tocar/ativar acende em vermelho/âmbar bem visível
+	var b := _button(text, 30 if text.length() <= 2 else (17 if text.length() > 8 else 19))
+	b.custom_minimum_size = Vector2(diam, diam)
+	b.size = Vector2(diam, diam)
 	b.set_anchors_preset(anchor)
 	b.position = pos
-	var sb := b.get_theme_stylebox("normal").duplicate() as StyleBoxFlat
-	sb.set_corner_radius_all(46)
-	sb.bg_color = Color(0.05, 0.05, 0.06, 0.45)
-	b.add_theme_stylebox_override("normal", sb)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.03, 0.035, 0.045, 0.42)
+	normal.border_color = Color(0.88, 0.85, 0.75, 0.55)
+	normal.set_border_width_all(2)
+	normal.set_corner_radius_all(int(diam / 2.0))
+	normal.shadow_color = Color(0, 0, 0, 0.45)
+	normal.shadow_size = 5
+	normal.shadow_offset = Vector2(0, 2)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.10, 0.05, 0.05, 0.55)
+	hover.border_color = Color(0.95, 0.45, 0.36, 0.8)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(0.55, 0.10, 0.08, 0.78)
+	pressed.border_color = Color(1.0, 0.72, 0.40, 0.98)
+	pressed.set_border_width_all(3)
+	b.add_theme_stylebox_override("normal", normal)
+	b.add_theme_stylebox_override("hover", hover)
+	b.add_theme_stylebox_override("pressed", pressed)
 	touch_layer.add_child(b)
 	touch_buttons.append(b)
 	return b
@@ -308,25 +338,49 @@ func _build_touch() -> void:
 	joy_base.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	joy_base.position = Vector2(36, -240)
 	joy_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var base_draw := ColorRect.new()
-	base_draw.color = Color(1, 1, 1, 0.07)
+	var base_draw := Panel.new()
+	var base_sb := StyleBoxFlat.new()
+	base_sb.bg_color = Color(0.03, 0.035, 0.045, 0.30)
+	base_sb.border_color = Color(0.88, 0.85, 0.75, 0.40)
+	base_sb.set_border_width_all(2)
+	base_sb.set_corner_radius_all(95)
+	base_draw.add_theme_stylebox_override("panel", base_sb)
 	base_draw.size = Vector2(190, 190)
+	base_draw.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	joy_base.add_child(base_draw)
-	joy_knob = ColorRect.new()
-	(joy_knob as ColorRect).color = Color(1, 1, 1, 0.22)
+	# cruzeta discreta no centro da base
+	for cross in [Vector2(93, 28), Vector2(28, 93)]:
+		var line := ColorRect.new()
+		line.color = Color(1, 1, 1, 0.10)
+		line.size = Vector2(4, 134) if cross.x > 50 else Vector2(134, 4)
+		line.position = cross
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		joy_base.add_child(line)
+	joy_knob = Panel.new()
+	var knob_sb := StyleBoxFlat.new()
+	knob_sb.bg_color = Color(0.85, 0.82, 0.72, 0.34)
+	knob_sb.border_color = Color(0.95, 0.92, 0.84, 0.65)
+	knob_sb.set_border_width_all(2)
+	knob_sb.set_corner_radius_all(42)
+	knob_sb.shadow_color = Color(0, 0, 0, 0.5)
+	knob_sb.shadow_size = 6
+	knob_sb.shadow_offset = Vector2(0, 3)
+	(joy_knob as Panel).add_theme_stylebox_override("panel", knob_sb)
 	joy_knob.size = Vector2(84, 84)
 	joy_knob.position = Vector2(53, 53)
 	joy_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	joy_base.add_child(joy_knob)
 	touch_layer.add_child(joy_base)
-	var btn_interact := _touch_button("MÃO", Control.PRESET_BOTTOM_RIGHT, Vector2(-150, -300))
+	var btn_interact := _touch_button("✋\nMÃO", Control.PRESET_BOTTOM_RIGHT, Vector2(-152, -314), 112.0)
 	btn_interact.pressed.connect(func() -> void: interact_pressed.emit())
-	btn_run = _touch_button("CORRER", Control.PRESET_BOTTOM_RIGHT, Vector2(-262, -196))
-	btn_crouch = _touch_button("AGACHAR", Control.PRESET_BOTTOM_RIGHT, Vector2(-172, -180))
-	var btn_light := _touch_button("LUZ", Control.PRESET_TOP_RIGHT, Vector2(-130, 64))
+	btn_run = _touch_button("»\nCORRER", Control.PRESET_BOTTOM_RIGHT, Vector2(-286, -190))
+	btn_crouch = _touch_button("▼\nAGACHAR", Control.PRESET_BOTTOM_RIGHT, Vector2(-180, -178))
+	var btn_light := _touch_button("☀\nLUZ", Control.PRESET_TOP_RIGHT, Vector2(-118, 60), 86.0)
 	btn_light.pressed.connect(func() -> void: flashlight_pressed.emit())
-	var btn_pause := _touch_button("⏸", Control.PRESET_TOP_RIGHT, Vector2(-130, 170))
+	var btn_pause := _touch_button("❚❚", Control.PRESET_TOP_RIGHT, Vector2(-118, 158), 86.0)
 	btn_pause.pressed.connect(func() -> void: set_pause(true))
+	btn_light.toggle_mode = true
+	btn_light.button_pressed = true
 	touch_layer.visible = false
 	btn_run.toggle_mode = true
 	btn_crouch.toggle_mode = true
@@ -417,7 +471,7 @@ func _build_menu() -> void:
 		else:
 			_entrar_tela_cheia_horizontal())
 	box.add_child(fs)
-	var version := _label("v0.7 — expansão: Ala Infantil aberta + segredo da caixinha de música", 26, Color(1.0, 0.85, 0.35))
+	var version := _label("v0.7.1 — Ala Infantil + botões redesenhados", 26, Color(1.0, 0.85, 0.35))
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(version)
 	box.add_theme_constant_override("separation", 10)

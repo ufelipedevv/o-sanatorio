@@ -152,6 +152,13 @@ O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
   existentes, 1 luz fraca piscante) pra não piorar o FPS; o
   Antigravity cuida da performance numa branch separada.
   Planejamento do capítulo 2 em `CAPITULO-2-PLANEJAMENTO.md`.
+- **v0.7.1** — botões redesenhados (feedback do Felipe vendo os
+  screenshots: "tão feios"): HUD touch com círculos translúcidos
+  escuros, borda fina clara, ícone + rótulo, estado ativo aceso nos
+  toggles CORRER/AGACHAR/LUZ, feedback vermelho ao tocar, MÃO maior
+  pro polegar e sem sobreposição; joystick circular de verdade (era
+  quadrado); botões de menu/morte/pausa/fim com o mesmo visual
+  profissional de terror. Posições e funções mantidas.
   *(build atual, versão bem visível no menu)*
 - **v1.0** — completa: modelo riggado quando o Felipe conseguir gerar,
   performance comprovada no moto g05
