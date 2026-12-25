@@ -115,6 +115,16 @@ O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
   na chave + save persistente com Continuar, jumpscare encarando a câmera,
   pilha com reserva que ainda congela, audição sem telepatia, interação com
   linha de visão, cutscenes ~30% mais curtas, pausa completa com volume
+- **v0.6** — feedback do Felipe na v0.5 (30 FPS caindo pra 28, gráficos
+  ruins, cutscenes "ruinzinhas"): passe visual completo (texturas
+  procedurais por superfície com mipmaps, azulejo, piso xadrez, portas,
+  cartazes, luz por sala; draw calls do corredor 113 → 72, mesmo nº de
+  luzes reais), cutscenes redirigidas (enquadramento, luz por plano,
+  ritmo mais curto, Paciente 33 de frente) e **mudança pedida pelo
+  Felipe: removida a rotação de 90°** — com o celular em pé aparece a
+  tela "Vire o celular" (ícone animado) e o jogo pausa sem perder
+  estado; deitado, some sozinha e joga em tela cheia sem barra do
+  navegador. Isso substitui a regra dos 90° só neste jogo web.
   *(build atual, versão bem visível no menu)*
 - **v1.0** — completa: modelo riggado quando o Felipe conseguir gerar,
   performance comprovada no moto g05

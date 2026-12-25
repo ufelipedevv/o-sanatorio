@@ -343,40 +343,17 @@ func _panel() -> VBoxContainer:
 	dim.visible = false
 	return box
 
-# Tela cheia de verdade no navegador (esconde a barra de pesquisa) + trava a
-# orientação em horizontal quando o navegador permite. Precisa ser chamado a
-# partir do toque do usuário (JOGAR / botão Tela cheia), senão o navegador recusa.
-# Se o lock de orientação falhar, o fullscreen já esconde a barra e o Felipe
-# vira o celular — falha silenciosa, sem travar o jogo.
+# Tela cheia de verdade no navegador (esconde a barra de pesquisa).
+# Sem trava de orientação (v0.6, pedido do Felipe): se ele virar o
+# celular pra em pé, a tela "vire o celular" do shell aparece e o jogo
+# pausa; deitado, some sozinha e o jogo continua em tela cheia.
+# Precisa ser chamado a partir do toque do usuário (JOGAR / botão
+# Tela cheia), senão o navegador recusa o fullscreen.
 func _entrar_tela_cheia_horizontal() -> void:
 	if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_FULLSCREEN:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
-	if OS.has_feature("web"):
-		JavaScriptBridge.eval("""
-			(function () {
-				var travar = function () {
-					try {
-						if (screen.orientation && screen.orientation.lock) {
-							var p = screen.orientation.lock('landscape');
-							if (p && p.catch) p.catch(function () {});
-						}
-					} catch (e) {}
-				};
-				travar();
-				document.addEventListener('fullscreenchange', function () {
-					travar();
-					setTimeout(travar, 300);
-				});
-				setTimeout(travar, 500);
-				setTimeout(travar, 1200);
-			})();
-		""")
 
 func _sair_tela_cheia() -> void:
-	if OS.has_feature("web"):
-		JavaScriptBridge.eval("""
-			try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
-		""")
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 
 func _quality_text() -> String:
@@ -436,7 +413,7 @@ func _build_menu() -> void:
 		else:
 			_entrar_tela_cheia_horizontal())
 	box.add_child(fs)
-	var version := _label("v0.5 — jogo zerável: elevador, colisões, save e correções do Tester", 26, Color(1.0, 0.85, 0.35))
+	var version := _label("v0.6 — visual e cutscenes melhores, tela de virar o celular", 26, Color(1.0, 0.85, 0.35))
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(version)
 	box.add_theme_constant_override("separation", 10)

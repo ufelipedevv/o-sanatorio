@@ -9,132 +9,52 @@
 		<title>$GODOT_PROJECT_NAME</title>
 		$GODOT_HEAD_INCLUDE
 		<style>
-html, body, #canvas {
-	margin: 0;
-	padding: 0;
-	border: 0;
+html, body, #canvas { margin:0; padding:0; border:0; }
+html, body { width:100%; height:100%; background:#000; overflow:hidden; }
+body { color:white; touch-action:none; font-family:'Noto Sans','Droid Sans',Arial,sans-serif; }
+#canvas { display:block; position:fixed; left:0; top:0; width:100dvw; height:100dvh; }
+#canvas:focus { outline:none; }
+#status,#status-splash,#status-progress{position:absolute;left:0;right:0}
+#status,#status-splash{top:0;bottom:0}
+#status{background:#111;display:flex;flex-direction:column;justify-content:center;align-items:center;visibility:hidden}
+#status-splash{max-height:100%;max-width:100%;margin:auto}
+#status-progress,#status-notice{display:none}
+#status-progress{bottom:10%;width:50%;margin:0 auto}
+#status-notice{background:#5b3943;border-radius:.5rem;border:1px solid #9b3943;color:#e0e0e0;line-height:1.3;margin:0 2rem;overflow:hidden;padding:1rem;text-align:center;z-index:1}
+/* Tela "vire o celular" (pedido do Felipe na v0.6): sem rotação de 90°.
+   Em pé, esta tela cobre o jogo; deitado, some sozinha. */
+#rotate-screen{
+  position:fixed; inset:0; z-index:50; display:none;
+  flex-direction:column; justify-content:center; align-items:center;
+  gap:1.4rem; text-align:center; padding:2rem; box-sizing:border-box;
+  background:radial-gradient(ellipse at center,#1a1d24 0%,#050607 75%);
+  color:#e8e6df;
 }
-
-body {
-	color: white;
-	background-color: black;
-	overflow: hidden;
-	touch-action: none;
+#rotate-screen .phone{
+  width:64px; height:118px; border:4px solid #e8e6df; border-radius:14px;
+  position:relative; animation:rotate-phone 2.2s ease-in-out infinite;
+  box-shadow:0 0 34px rgba(180,30,30,.35);
 }
-
-#canvas {
-	display: block;
-	position: fixed;
-	left: 50%;
-	top: 50%;
-	transform-origin: center center;
+#rotate-screen .phone::before{
+  content:""; position:absolute; left:50%; top:8px; width:26px; height:5px;
+  margin-left:-13px; border-radius:3px; background:#e8e6df; opacity:.7;
 }
-
-/* O jogo SÓ aparece na horizontal (regra do Felipe): com o celular em pé,
-   o canvas inteiro gira 90° e preenche a tela deitado, sem faixas pretas
-   e sem tela pedindo pra girar. Deitado, funciona normal.
-   O tamanho/posição exatos são calculados em JS a partir do visualViewport
-   (área realmente visível, já descontando a barra do navegador): usar
-   100dvh/100dvw aqui cortava e deslocava o jogo em retrato sem tela
-   cheia, porque a altura dinâmica não batia com a área visível. */
-#status {
-	transform-origin: center center;
+#rotate-screen .phone::after{
+  content:""; position:absolute; left:50%; bottom:9px; width:12px; height:12px;
+  margin-left:-6px; border-radius:50%; border:3px solid #b91c1c;
 }
-
-#canvas:focus {
-	outline: none;
+@keyframes rotate-phone{
+  0%,25%{transform:rotate(0deg)}
+  55%,85%{transform:rotate(90deg)}
+  100%{transform:rotate(0deg)}
 }
-
-#status, #status-splash, #status-progress {
-	position: absolute;
-	left: 0;
-	right: 0;
+#rotate-screen h1{font-size:1.7rem;margin:0;letter-spacing:.04em}
+#rotate-screen p{font-size:1.05rem;margin:0;color:#b9b6aa;max-width:20rem;line-height:1.45}
+#rotate-screen .game-name{color:#b91c1c;font-weight:700;letter-spacing:.22em;font-size:.85rem}
+@media (orientation: portrait){
+  #rotate-screen{display:flex}
 }
-
-#status, #status-splash {
-	top: 0;
-	bottom: 0;
-}
-
-#status {
-	background-color: #242424;
-	display: flex;
-	flex-direction: column;
-	justify-content: center;
-	align-items: center;
-	visibility: hidden;
-}
-
-#status-splash {
-	max-height: 100%;
-	max-width: 100%;
-	margin: auto;
-}
-
-#status-progress, #status-notice {
-	display: none;
-}
-
-#status-progress {
-	bottom: 10%;
-	width: 50%;
-	margin: 0 auto;
-}
-
-#status-notice {
-	background-color: #5b3943;
-	border-radius: 0.5rem;
-	border: 1px solid #9b3943;
-	color: #e0e0e0;
-	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
-	line-height: 1.3;
-	margin: 0 2rem;
-	overflow: hidden;
-	padding: 1rem;
-	text-align: center;
-	z-index: 1;
-}
-
-/* Trava anti-vertical já no CSS, ANTES de qualquer JavaScript rodar:
-   desde o primeiro desenho da página, canvas, tela de carregamento e
-   aviso nascem deitados. Com o celular em pé, giram 90° e preenchem a
-   tela; deitado, preenchem sem girar. Nenhuma tela aparece em vertical,
-   nem por um instante. O JS depois refina tamanho/posição exatos pela
-   área visível (visualViewport), sobrescrevendo estas medidas. */
-html, body {
-	width: 100%;
-	height: 100%;
-	background-color: black;
-}
-#canvas, #status {
-	position: fixed;
-	left: 50%;
-	top: 50%;
-	right: auto;
-	bottom: auto;
-	width: 100dvw;
-	height: 100dvh;
-	transform: translate(-50%, -50%);
-	transform-origin: center center;
-}
-noscript {
-	position: fixed;
-	left: 50%;
-	top: 50%;
-	transform: translate(-50%, -50%);
-	white-space: nowrap;
-}
-@media (orientation: portrait) {
-	#canvas, #status {
-		width: 100dvh;
-		height: 100dvw;
-		transform: translate(-50%, -50%) rotate(90deg);
-	}
-	noscript {
-		transform: translate(-50%, -50%) rotate(90deg);
-	}
-}
-		</style>
+</style>
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 
@@ -154,212 +74,38 @@ noscript {
 			<div id="status-notice"></div>
 		</div>
 
+
+		<div id="rotate-screen" aria-live="polite">
+			<div class="game-name">O SANATÓRIO</div>
+			<div class="phone" aria-hidden="true"></div>
+			<h1>Vire o celular</h1>
+			<p>Este jogo só funciona na horizontal. Vire o aparelho deitado para continuar.</p>
+		</div>
+
 		<script>
-/* Horizontal forçado: com o celular em pé o canvas gira 90° via CSS.
-   Duas correções pra isso funcionar de verdade:
-   1) innerWidth/innerHeight trocados em retrato, pro Godot renderizar
-      em paisagem (canvas_resize_policy=2 lê essas medidas);
-   2) eventos de toque/mouse traduzidos, porque o Godot calcula a
-      posição pelo retângulo do canvas na tela (retrato), o que
-      transporia os toques depois da rotação. */
+/* Sem rotação de 90° (mudança pedida pelo Felipe na v0.6): em pé, a
+   tela "vire o celular" cobre o jogo via CSS; deitado, o jogo aparece
+   normal em tela cheia. Este script só expõe o estado retrato pro
+   Godot pausar sem perder progresso, e avisa resize nas viradas. */
 (function () {
-	var root = document.documentElement;
-	var canvas = document.getElementById('canvas');
-	var status = document.getElementById('status');
-
-	/* Área realmente visível da página: o visualViewport já desconta a
-	   barra do navegador e diz onde ela começa (offsetLeft/offsetTop).
-	   Sem visualViewport, cai pra área do documento. */
-	function visibleArea() {
-		var vv = window.visualViewport;
-		if (vv && vv.width > 0 && vv.height > 0) {
-			return {
-				width: vv.width,
-				height: vv.height,
-				left: vv.offsetLeft || 0,
-				top: vv.offsetTop || 0
-			};
-		}
-		return {
-			width: root.clientWidth,
-			height: root.clientHeight,
-			left: 0,
-			top: 0
-		};
+	function update() {
+		window.__sanatorioPortrait = window.innerHeight > window.innerWidth;
 	}
-	function isPortrait() {
-		var area = visibleArea();
-		return area.height > area.width;
-	}
-	try {
-		Object.defineProperty(window, 'innerWidth', {
-			configurable: true,
-			get: function () {
-				var area = visibleArea();
-				return area.height > area.width ? area.height : area.width;
-			}
-		});
-		Object.defineProperty(window, 'innerHeight', {
-			configurable: true,
-			get: function () {
-				var area = visibleArea();
-				return area.height > area.width ? area.width : area.height;
-			}
-		});
-	} catch (e) { /* sem troca de medidas, a rotação visual continua */ }
-
-	/* Dimensiona e posiciona o canvas (e a tela de carregamento) pra
-	   caber INTEIRO na área visível: em retrato, o elemento nasce
-	   deitado (largura = altura visível, altura = largura visível),
-	   centrado no meio da área visível e girado 90° — o retângulo
-	   visual final é exatamente a área visível, sem corte e sem
-	   metade preta, com ou sem barra do navegador. Em paisagem,
-	   preenche a área visível sem girar. */
-	function layout() {
-		var area = visibleArea();
-		var portrait = area.height > area.width;
-		var w = portrait ? area.height : area.width;
-		var h = portrait ? area.width : area.height;
-		var cx = area.left + area.width / 2;
-		var cy = area.top + area.height / 2;
-		var transform = portrait
-			? 'translate(-50%, -50%) rotate(90deg)'
-			: 'translate(-50%, -50%)';
-		[canvas, status].forEach(function (el) {
-			if (!el) {
-				return;
-			}
-			el.style.setProperty('position', 'fixed', 'important');
-			el.style.setProperty('left', cx + 'px', 'important');
-			el.style.setProperty('top', cy + 'px', 'important');
-			el.style.setProperty('right', 'auto', 'important');
-			el.style.setProperty('bottom', 'auto', 'important');
-			el.style.setProperty('width', w + 'px', 'important');
-			el.style.setProperty('height', h + 'px', 'important');
-			el.style.setProperty('transform', transform, 'important');
-		});
-	}
-	window.__sanatorioLayout = layout;
-	layout();
+	update();
 	var relayout = function () {
-		layout();
-		/* Avisa o Godot pra redimensionar o buffer pro novo tamanho. */
+		update();
 		window.dispatchEvent(new Event('resize'));
+		setTimeout(update, 120);
 	};
-	window.addEventListener('resize', layout);
+	window.addEventListener('resize', update);
 	window.addEventListener('orientationchange', function () {
 		relayout();
-		setTimeout(relayout, 100);
 		setTimeout(relayout, 350);
 	});
-	document.addEventListener('fullscreenchange', function () {
-		relayout();
-		setTimeout(relayout, 100);
-	});
+	document.addEventListener('fullscreenchange', relayout);
 	if (window.visualViewport) {
-		window.visualViewport.addEventListener('resize', relayout);
-		window.visualViewport.addEventListener('scroll', layout);
+		window.visualViewport.addEventListener('resize', update);
 	}
-
-	/* Ponto na tela (retrato) -> coordenadas falsas que fazem o Godot
-	   acertar o ponto girado: gx/gy são as coordenadas no jogo deitado
-	   (W = largura deitada = altura da tela, H = altura deitada =
-	   largura da tela), depois reescaladas pro retângulo retrato. */
-	function mapPoint(sx, sy) {
-		var rect = canvas.getBoundingClientRect();
-		var W = rect.height;
-		var H = rect.width;
-		var gx = W / 2 + (sy - rect.top - rect.height / 2);
-		var gy = H / 2 - (sx - rect.left - rect.width / 2);
-		return {
-			x: rect.left + (gx / W) * rect.width,
-			y: rect.top + (gy / H) * rect.height
-		};
-	}
-	window.__sanatorioMapPoint = mapPoint;
-
-	function retarget(e) {
-		if (!isPortrait() || e.__sanatorioFixed) {
-			return;
-		}
-		if (e.target !== canvas) {
-			return;
-		}
-		e.preventDefault();
-		e.stopPropagation();
-		e.stopImmediatePropagation();
-		var type = e.type;
-		var synthetic = null;
-		if (type.indexOf('touch') === 0) {
-			var makeTouch = function (t) {
-				var p = mapPoint(t.clientX, t.clientY);
-				return new Touch({
-					identifier: t.identifier,
-					target: canvas,
-					clientX: p.x,
-					clientY: p.y,
-					pageX: p.x,
-					pageY: p.y,
-					screenX: p.x,
-					screenY: p.y,
-					radiusX: t.radiusX || 1,
-					radiusY: t.radiusY || 1,
-					rotationAngle: t.rotationAngle || 0,
-					force: t.force || 1
-				});
-			};
-			var touches = Array.prototype.map.call(e.touches, makeTouch);
-			var changed = Array.prototype.map.call(e.changedTouches, makeTouch);
-			synthetic = new TouchEvent(type, {
-				touches: touches,
-				targetTouches: touches,
-				changedTouches: changed,
-				bubbles: true,
-				cancelable: true
-			});
-		} else if (type.indexOf('pointer') === 0) {
-			var pp = mapPoint(e.clientX, e.clientY);
-			synthetic = new PointerEvent(type, {
-				clientX: pp.x,
-				clientY: pp.y,
-				screenX: pp.x,
-				screenY: pp.y,
-				pointerId: e.pointerId,
-				pointerType: e.pointerType,
-				isPrimary: e.isPrimary,
-				button: e.button,
-				buttons: e.buttons,
-				bubbles: true,
-				cancelable: true
-			});
-		} else {
-			var mp = mapPoint(e.clientX, e.clientY);
-			var init = {
-				clientX: mp.x,
-				clientY: mp.y,
-				screenX: mp.x,
-				screenY: mp.y,
-				button: e.button,
-				buttons: e.buttons,
-				bubbles: true,
-				cancelable: true
-			};
-			synthetic = type === 'wheel'
-				? new WheelEvent(type, Object.assign(init, {
-					deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode
-				}))
-				: new MouseEvent(type, init);
-		}
-		synthetic.__sanatorioFixed = true;
-		canvas.dispatchEvent(synthetic);
-	}
-
-	['pointerdown', 'pointermove', 'pointerup', 'pointercancel',
-	 'mousedown', 'mousemove', 'mouseup', 'click', 'wheel',
-	 'touchstart', 'touchmove', 'touchend', 'touchcancel'
-	].forEach(function (type) {
-		window.addEventListener(type, retarget, { capture: true, passive: false });
-	});
 }());
 		</script>
 		<script src="index.js"></script>

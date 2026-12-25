@@ -45,6 +45,7 @@ var menu_t := 0.0
 var shot_mode := ""
 var battery_respawn_timer := 0.0
 var volume_pct := 100.0
+var portrait_paused := false
 const SAVE_PATH := "user://sanatorio_save.json"
 const SETTINGS_PATH := "user://sanatorio_settings.cfg"
 
@@ -130,6 +131,15 @@ func _ready() -> void:
 	monster.active = true
 	monster.state = monster.State.IDLE
 	monster.anim_suspended = true  # menu manda na respiração dele
+	# v0.6: em pé, o shell mostra "vire o celular" e o jogo pausa sem
+	# perder estado; deitado, despausa sozinho (se não estiver no menu
+	# de pausa). Timer ALWAYS pra continuar checando com a árvore pausada.
+	var portrait_timer := Timer.new()
+	portrait_timer.wait_time = 0.25
+	portrait_timer.process_mode = Node.PROCESS_MODE_ALWAYS
+	portrait_timer.timeout.connect(_check_portrait_pause)
+	add_child(portrait_timer)
+	portrait_timer.start()
 	if shot_mode != "":
 		_run_shot_mode()
 
@@ -140,7 +150,7 @@ func _build_environment() -> void:
 	e.background_color = Color(0.008, 0.008, 0.012)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.32, 0.36, 0.42)
-	e.ambient_light_energy = 0.32
+	e.ambient_light_energy = 0.22
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.02, 0.02, 0.03)
@@ -148,6 +158,20 @@ func _build_environment() -> void:
 	e.glow_enabled = false
 	env.environment = e
 	add_child(env)
+
+
+func _check_portrait_pause() -> void:
+	if not OS.has_feature("web"):
+		return
+	var portrait := int(JavaScriptBridge.eval(
+		"window.__sanatorioPortrait ? 1 : 0")) == 1
+	if portrait and mode in [Mode.PLAY, Mode.CUTSCENE] and not get_tree().paused:
+		portrait_paused = true
+		get_tree().paused = true
+	elif not portrait and portrait_paused:
+		portrait_paused = false
+		if not hud.pause_panel.visible:
+			get_tree().paused = false
 
 # ---------------------------------------------------------------- fluxo
 func _start_game() -> void:
