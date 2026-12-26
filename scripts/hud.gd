@@ -544,7 +544,7 @@ func _build_menu() -> void:
 		else:
 			_entrar_tela_cheia_horizontal())
 	box.add_child(fs)
-	var version := _label("v0.9.0 — Capítulo 2", 20, Color(0.91, 0.89, 0.82, 0.55))
+	var version := _label("v0.9.1 — Capítulo 2", 20, Color(0.91, 0.89, 0.82, 0.55))
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(version)
 	box.add_theme_constant_override("separation", 10)

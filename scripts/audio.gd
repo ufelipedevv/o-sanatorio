@@ -46,6 +46,7 @@ func _ready() -> void:
 	streams["power"] = _make_power()
 	streams["sting"] = _make_sting()
 	streams["scream"] = _make_scream()
+	streams["jumpscare"] = _make_jumpscare()
 	streams["door"] = _make_door()
 	streams["locker"] = _make_noise_burst(0.25, 90.0, 0.8)
 	streams["ding"] = _make_tone_seq([1046.0], 0.7, 0.35)
@@ -99,6 +100,19 @@ func stop_all() -> void:
 		p3.stop()
 	heart_player.stop()
 	heart_interval = 0.0
+
+func jumpscare_cut() -> void:
+	# silêncio seco antes do rosto: tensão, coração e ambiente CORTAM
+	# na hora (sem fade) — o susto vem do nada, sem música por baixo
+	tension_target = 0.0
+	tension_level = 0.0
+	tension_player.volume_db = -60.0
+	heart_player.stop()
+	heart_interval = 0.0
+	ambient_player.volume_db = -42.0
+
+func jumpscare_restore() -> void:
+	ambient_player.volume_db = -16.0
 
 func set_volume_percent(pct: float) -> void:
 	var v := clampf(pct, 0.0, 100.0) / 100.0
@@ -392,3 +406,34 @@ func _make_hum(err: bool) -> AudioStreamWAV:
 			+ 0.12 * sin(TAU * f * 3.01 * t)
 		return v * 0.30 * env
 	return _wav(_pack(fn, each * notes.size() + 0.2))
+
+func _make_jumpscare() -> AudioStreamWAV:
+	# CRU, sem música: impacto seco + grito distorcido que já entra no
+	# talo (sem fade-in) e CORTA de repente no fim. Waveshape duro
+	# (clamp) = garganta rasgando, não seno limpinho de jogo.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 33
+	var lp := 0.0
+	var phase := 0.0
+	var fn := func(t: float, u: float) -> float:
+		# impacto: baque grave + estalo de ruído no primeiro instante
+		var impact := exp(-t * 26.0) * sin(TAU * 54.0 * t) * 1.1
+		if t < 0.03:
+			impact += rng.randf_range(-0.9, 0.9) * (1.0 - t / 0.03)
+		# grito: altura despenca 1500->420Hz com vibrato áspero e
+		# parciais inarmônicos, tudo esmagado pelo clamp
+		var f := lerpf(1500.0, 420.0, pow(u, 0.65)) * (1.0 + 0.09 * sin(TAU * 34.0 * t))
+		phase += f / SR
+		var v := sin(TAU * phase) * 0.85
+		v += sin(TAU * phase * 2.03) * 0.45
+		v += sin(TAU * phase * 2.97) * 0.28
+		v += sin(TAU * phase * 0.5) * 0.5  # sub do peito
+		lp += 0.38 * (rng.randf_range(-1.0, 1.0) - lp)
+		v += lp * 0.8 * (0.55 + 0.45 * sin(TAU * 41.0 * t))  # raspagem
+		v = clampf(v * 1.7, -1.0, 1.0)  # distorção dura
+		# envelope: ataque instantâneo, sustenta, corte seco no fim
+		var env := 1.0
+		if u > 0.86:
+			env = maxf(0.0, 1.0 - (u - 0.86) / 0.05)
+		return clampf(impact + v * 0.92 * env, -1.0, 1.0)
+	return _wav(_pack(fn, 0.95))

@@ -24,6 +24,7 @@ var power_on := false
 var rng := RandomNumberGenerator.new()
 var mm_queues := {}  # chave -> {mesh, mat, xfs, shadow} p/ MultiMesh
 var bulb_mmi: MultiMeshInstance3D = null
+var bulb_mmis: Array = []  # v0.9.1: bulbs fatiados por região (culling)
 # v0.9 capítulo 2: subsolo deslocado +100 em X (mesmo shell, outro andar)
 const BX := 100.0
 var basement_lights: Array = []
@@ -787,23 +788,75 @@ func _local_xf(origin: Vector3, rot_y: float, local_pos: Vector3, local_basis: B
 	var rot := Basis(Vector3.UP, rot_y)
 	return Transform3D(rot * local_basis, origin + rot * local_pos)
 
+# v0.9.1 culling (pedido do Felipe: "quando você não olha pra coisa ela
+# não existe mais"): antes cada material era UM MultiMesh cobrindo os
+# dois capítulos (AABB gigante = frustum/occlusion nunca cortavam nada,
+# tudo era submetido sempre). Agora as instâncias são fatiadas em
+# regiões (capítulo x faixa de ~13m em X x corredor/salas em Z), cada
+# região com AABB próprio: fora da tela ou atrás de parede com
+# occluder, a região inteira sai do render. Mesmas instâncias, mesmo
+# visual; draw calls sobem um pouco no papel, mas só das regiões
+# visíveis. visibility_range_end=42 (> maior distância câmera->centro
+# de região dentro do capítulo, ~40m) só corta o outro capítulo.
 func _flush_multimesh() -> void:
 	for key in mm_queues:
 		var q: Dictionary = mm_queues[key]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = q.mesh
-		mm.instance_count = q.xfs.size()
-		for i in q.xfs.size():
-			mm.set_instance_transform(i, q.xfs[i])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		mmi.material_override = q.mat
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if q.shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mmi)
-		if key == "bulb":
-			bulb_mmi = mmi
+		var cells := {}
+		# fila pequena (<40 instâncias): só separa por capítulo, senão o
+		# custo de draw call das regiões passa o ganho de culling
+		var fine: bool = q.xfs.size() >= 40
+		for xf in q.xfs:
+			var p: Vector3 = xf.origin
+			var chapter := 1 if p.x > 50.0 else 0
+			var lx := p.x - BX if chapter == 1 else p.x
+			var cx: int = clampi(int(floor((lx + 20.0) / 13.34)), 0, 3) if fine else 0
+			var cz: int = (0 if p.z < -2.0 else (2 if p.z > 2.0 else 1)) if fine else 0
+			var ck := "%d_%d_%d" % [chapter, cx, cz]
+			if not cells.has(ck):
+				cells[ck] = []
+			cells[ck].append(xf)
+		var mesh_aabb: AABB = q.mesh.get_aabb()
+		for ck in cells:
+			var xfs: Array = cells[ck]
+			var aabb := AABB()
+			var first := true
+			for xf in xfs:
+				var wa: AABB = xf * mesh_aabb
+				aabb = wa if first else aabb.merge(wa)
+				first = false
+			var center := aabb.get_center()
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = q.mesh
+			mm.instance_count = xfs.size()
+			for i in xfs.size():
+				mm.set_instance_transform(i,
+					Transform3D(xfs[i].basis, xfs[i].origin - center))
+			mm.custom_aabb = AABB(aabb.position - center, aabb.size).grow(0.05)
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.material_override = q.mat
+			mmi.position = center
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if q.shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mmi.visibility_range_end = 42.0
+			mmi.visibility_range_end_margin = 3.0
+			add_child(mmi)
+			if key == "bulb":
+				bulb_mmis.append(mmi)
+				if bulb_mmi == null:
+					bulb_mmi = mmi
 	mm_queues.clear()
+
+# Occluder conservador: caixa menor que a parede sólida em todos os
+# eixos (recuo de 2-3cm por face), então nunca esconde nada visível —
+# só deixa o occlusion culling cortar o que está atrás da parede.
+func _occluder(pos: Vector3, size: Vector3) -> void:
+	var occ := OccluderInstance3D.new()
+	var box := BoxOccluder3D.new()
+	box.size = size
+	occ.occluder = box
+	occ.position = pos
+	add_child(occ)
 
 func _disc_mesh(seed_val: int, jitter: float) -> ArrayMesh:
 	# disco de borda irregular (mancha/papel), não retângulo perfeito
@@ -880,6 +933,9 @@ func _wall_run_x(x0: float, x1: float, z: float) -> void:
 			Vector3(c[1] - c[0], 1.1, 0.27))
 	_trim_run_x(x0, x1, z)
 	_collide(Vector3((x0 + x1) / 2, WALL_H / 2, z), Vector3(x1 - x0, WALL_H, 0.25))
+	if x1 - x0 >= 2.0:
+		_occluder(Vector3((x0 + x1) / 2, WALL_H / 2, z),
+			Vector3(x1 - x0 - 0.06, WALL_H - 0.06, 0.19))
 
 func _wall_run_z(z0: float, z1: float, x: float) -> void:
 	for c in _chunks(z0, z1, 3.4):
@@ -890,6 +946,9 @@ func _wall_run_z(z0: float, z1: float, x: float) -> void:
 			Vector3(0.27, 1.1, c[1] - c[0]))
 	_trim_run_z(z0, z1, x)
 	_collide(Vector3(x, WALL_H / 2, (z0 + z1) / 2), Vector3(0.25, WALL_H, z1 - z0))
+	if z1 - z0 >= 2.0:
+		_occluder(Vector3(x, WALL_H / 2, (z0 + z1) / 2),
+			Vector3(0.19, WALL_H - 0.06, z1 - z0 - 0.06))
 
 func wall_x(x0: float, x1: float, z: float, door_x := INF) -> void:
 	# parede ao longo de X em z fixo, com vão de porta opcional (largura 1.3)
@@ -1032,8 +1091,12 @@ func _build_shell() -> void:
 	# fecha bolsões sem porta (norte x[-12,-10],[-3,6],[14,20]; sul x[-12,-3],[4,6],[14,20])
 	for seg in [[-12.0, -10.0], [14.0, 20.0]]:  # x[-3,6] virou a Ala Infantil (v0.7)
 		_queue_box(mats.dark, Vector3((seg[0] + seg[1]) / 2, WALL_H / 2, 5), Vector3(seg[1] - seg[0], WALL_H, 0.25))
+		_occluder(Vector3((seg[0] + seg[1]) / 2, WALL_H / 2, 5),
+			Vector3(seg[1] - seg[0] - 0.06, WALL_H - 0.06, 0.19))
 	for seg in [[-12.0, -3.0], [4.0, 6.0], [14.0, 20.0]]:
 		_queue_box(mats.dark, Vector3((seg[0] + seg[1]) / 2, WALL_H / 2, -5), Vector3(seg[1] - seg[0], WALL_H, 0.25))
+		_occluder(Vector3((seg[0] + seg[1]) / 2, WALL_H / 2, -5),
+			Vector3(seg[1] - seg[0] - 0.06, WALL_H - 0.06, 0.19))
 	_build_ceiling_corridor()
 	# placas das salas + saída
 	for id in ROOMS:
@@ -1280,6 +1343,16 @@ func _try_prop_glb(name: String, pos: Vector3, rot_y: float) -> bool:
 		var k: float = PROP_GLB[name] / aabb.size.y
 		inst.scale = Vector3.ONE * k
 		inst.position.y = pos.y - aabb.position.y * k
+	# culling: prop de sala não precisa renderizar do outro capítulo nem
+	# da ponta oposta do corredor (36m > maior visada possível por porta)
+	var stack2: Array = [inst]
+	while not stack2.is_empty():
+		var n2: Node = stack2.pop_back()
+		for c2 in n2.get_children():
+			stack2.append(c2)
+		if n2 is MeshInstance3D:
+			(n2 as MeshInstance3D).visibility_range_end = 36.0
+			(n2 as MeshInstance3D).visibility_range_end_margin = 3.0
 	print("Prop GLB carregado: ", name)
 	return true
 
@@ -1800,6 +1873,7 @@ func _build_lights() -> void:
 		red.light_energy = 0.65
 		red.omni_range = 8.0
 		red.omni_attenuation = 1.2
+		red.shadow_enabled = false  # luz secundária sem sombra (só a lanterna projeta)
 		red.distance_fade_enabled = true
 		red.distance_fade_begin = 11.0
 		red.distance_fade_length = 5.0
@@ -1835,8 +1909,8 @@ func set_power(on: bool) -> void:
 	for e in ceiling_lights:
 		e.light.light_energy = e.energy * 0.78 if on else 0.0
 		e.light.visible = on
-	if bulb_mmi:
-		bulb_mmi.material_override = mats.lamp_on if on else mats.lamp_off
+	for bm in bulb_mmis:
+		bm.material_override = mats.lamp_on if on else mats.lamp_off
 	var el := get_node_or_null("ElevatorLight")
 	if el:
 		el.mesh.material = mats.lamp_on if on else mats.red_light
@@ -2096,6 +2170,7 @@ func _build_basement() -> void:
 		wall_z(-8, -2, BX + dx)
 	# bolsões cegos sul x[-12,14] (parede do corredor já fecha; enche o fundo)
 	_queue_box(mats.dark, _bpos(1, WALL_H / 2, -5), Vector3(26, WALL_H, 0.25))
+	_occluder(_bpos(1, WALL_H / 2, -5), Vector3(25.94, WALL_H - 0.06, 0.19))
 	# placas
 	_sign("TRATAMENTO", _bpos(-16, 2.45, 1.84), PI)
 	_sign("ARQUIVO MORTO", _bpos(-6.5, 2.45, 1.84), PI, Color(0.88, 0.90, 0.84), 2.2)

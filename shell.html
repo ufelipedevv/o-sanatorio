@@ -19,7 +19,12 @@ body { color:white; touch-action:none; font-family:'Noto Sans','Droid Sans',Aria
 #status{background:#111;display:flex;flex-direction:column;justify-content:center;align-items:center;visibility:hidden}
 #status-splash{max-height:100%;max-width:100%;margin:auto}
 #status-progress,#status-notice{display:none}
-#status-progress{bottom:10%;width:50%;margin:0 auto}
+#status-progress{bottom:12%;width:min(70%,420px);height:10px;margin:0 auto;appearance:none;-webkit-appearance:none;border:1px solid #3a3f4a;border-radius:6px;background:#1a1d24;overflow:hidden}
+#status-progress::-webkit-progress-bar{background:#1a1d24}
+#status-progress::-webkit-progress-value{background:linear-gradient(90deg,#7a1414,#b91c1c);border-radius:6px}
+#status-progress::-moz-progress-bar{background:#b91c1c}
+#status-text{position:absolute;left:0;right:0;bottom:calc(12% + 22px);text-align:center;color:#b9b6aa;font-size:.95rem;letter-spacing:.14em;display:none}
+#status-text .game-name{color:#b91c1c;font-weight:700;letter-spacing:.22em;font-size:.85rem;display:block;margin-bottom:.5rem}
 #status-notice{background:#5b3943;border-radius:.5rem;border:1px solid #9b3943;color:#e0e0e0;line-height:1.3;margin:0 2rem;overflow:hidden;padding:1rem;text-align:center;z-index:1}
 /* Tela "vire o celular" (pedido do Felipe na v0.6): sem rotação de 90°.
    Em pé, esta tela cobre o jogo; deitado, some sozinha. */
@@ -70,6 +75,7 @@ body { color:white; touch-action:none; font-family:'Noto Sans','Droid Sans',Aria
 
 		<div id="status">
 			<img id="status-splash" src="index.png" alt="">
+			<div id="status-text"><span class="game-name">O SANATÓRIO</span><span id="status-pct">Carregando…</span></div>
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
@@ -118,6 +124,8 @@ const engine = new Engine(GODOT_CONFIG);
 	const statusOverlay = document.getElementById('status');
 	const statusProgress = document.getElementById('status-progress');
 	const statusNotice = document.getElementById('status-notice');
+	const statusText = document.getElementById('status-text');
+	const statusPct = document.getElementById('status-pct');
 
 	let initializing = true;
 	let statusMode = '';
@@ -133,6 +141,7 @@ const engine = new Engine(GODOT_CONFIG);
 		}
 		statusOverlay.style.visibility = 'visible';
 		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
+		statusText.style.display = mode === 'progress' ? 'block' : 'none';
 		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
 		statusMode = mode;
 	}
@@ -196,9 +205,15 @@ const engine = new Engine(GODOT_CONFIG);
 				if (current > 0 && total > 0) {
 					statusProgress.value = current;
 					statusProgress.max = total;
+					/* progresso real de download (wasm + pck) */
+					var pct = Math.min(100, Math.round(current / total * 100));
+					statusPct.textContent = 'Carregando… ' + pct + '% (' +
+						(current / 1048576).toFixed(1) + ' / ' +
+						(total / 1048576).toFixed(1) + ' MB)';
 				} else {
 					statusProgress.removeAttribute('value');
 					statusProgress.removeAttribute('max');
+					statusPct.textContent = 'Carregando…';
 				}
 			},
 		}).then(() => {

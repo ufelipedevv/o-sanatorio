@@ -239,7 +239,45 @@ O Felipe pediu builds jogáveis por versão, sem esperar o jogo inteiro:
   Decisão da chave: no Tratamento só o **chaveiro vazio** (a chave foi
   levada pro Quarto 33, onde ela está). 8 luzes reais no subsolo,
   geometria MultiMesh, nenhuma textura nova.
+- **v0.9.1** — pedido do Felipe ("tire os bugs e otimize igual aqueles
+  jogos que quando você não olha pra coisa ela não existe mais"):
+  **culling** (occlusion culling com occluders nas paredes + MultiMesh
+  fatiado por região — o outro capítulo e o que está atrás da
+  câmera/parede não são desenhados) + **carregamento**: pacote do jogo
+  de 16,0MB pra ~4,6MB (texturas lossy, resíduo de modelo antigo fora;
+  o motor wasm de 35MB é o piso do Godot web) com barra de progresso
+  com % e MB reais. **Monstro novo do Felipe** (scary_monster.glb do
+  Drive, rig Mixamo, otimizado de 14MB pra 1,2MB) com animação
+  procedural nos ossos: cabeça torta com snap, mandíbula, braços
+  arrastando fora de ritmo, passo quebrado claudicando. **Jumpscare
+  cru**: corte seco, silêncio, rosto já na cara, grito distorcido sem
+  música, sacudida quantizada ~12fps, lanterna morrendo.
   *(build atual, versão visível no menu)*
 - **v1.0** — completa: modelo riggado quando o Felipe conseguir gerar,
   performance comprovada no moto g05
 Cada build publica no mesmo link do GitHub Pages, atualizando a versão no menu.
+
+## Otimização — culling + carregamento (frente v0.9.1)
+
+- **Culling**: `rendering/occlusion_culling/use_occlusion_culling=true`;
+  paredes sólidas ≥2m ganham `OccluderInstance3D`/`BoxOccluder3D`
+  recuado 2–3cm por face (nunca esconde nada visível). O MultiMesh do
+  `world.gd` deixou de ser 1 lote por material cobrindo os dois
+  capítulos (AABB gigante = nada era cortado) e passou a ser fatiado
+  por região (capítulo × faixa de ~13m × corredor/salas; fila pequena
+  só por capítulo): 206 regiões, mesmas 2.155 instâncias,
+  `visibility_range_end=42` corta o outro capítulo. Props GLB com
+  `visibility_range_end=36`. Luzes secundárias já não projetavam
+  sombra (só a lanterna); explícito também nas vermelhas.
+- **Carregamento**: texturas dos GLBs estavam importadas em *lossless*
+  (JPG de 121KB virava ctex de 947KB). Agora *lossy* q0.8–0.9 (normal
+  map q0.9; metallic-roughness do esqueleto limitado a 512). Resíduo
+  `monstro_*.jpg`/`monstro-meshy-original_*.jpg` (9,0MB em ctex, sem
+  referência) e o `monstro-esqueleto*` (substituído) saíram do export
+  nos presets Web e Android. `.pck` local medido: 20.571.584 →
+  4.700.144 bytes já incluindo o `scary-monster.glb` (cujas texturas
+  também foram postas em lossy). O `index.wasm` (35,4MB) segue sendo
+  o maior download; sem `content-encoding` no Pages, é ele que manda
+  no tempo de primeira carga.
+- **Shell**: barra de carregamento com % e MB reais (`onProgress`),
+  tela "vire o celular" intacta.

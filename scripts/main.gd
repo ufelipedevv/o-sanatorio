@@ -690,51 +690,89 @@ func _on_caught() -> void:
 	hud.show_touch(false)
 	hud.set_danger(1.0)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	# JUMPSCARE: rosto grande centrado avança rápido, bem iluminado,
-	# tremor violento mas legível, grito sincronizado com a chegada.
+	# JUMPSCARE CRU (pedido do Felipe: o antigo, aproximação suave, não
+	# dava medo). Agora é corte seco: 0,14s de preto e SILÊNCIO (música/
+	# tensão/coração/ambiente cortam, lanterna morre), e o rosto JÁ está
+	# na cara — perto, torto, preenchendo a tela — com grito distorcido
+	# seco, câmera sacudindo em degraus (~12fps) e lanterna piscando/
+	# morrendo. Sem ease, sem aproximação: total ~1,05s e corta pro preto.
 	var eye: Vector3 = player.eye_pos()
 	var look: Vector3 = player.look_dir()
-	var start := monster.global_position
-	var face_target: Vector3 = eye + look * 0.62 - Vector3(0, 1.86, 0)
-	monster.teleport(start, atan2(-(eye.x - start.x), -(eye.z - start.z)))
+	look.y = 0.0
+	look = look.normalized() if look.length() > 0.01 else Vector3(0, 0, -1)
+	# rosto a ~0,36m do olho, um pouco acima do centro (ele é mais alto)
+	var face_pos: Vector3 = eye + look * 0.58 - Vector3(0, 1.98, 0)
 	monster.state = monster.State.JUMPSCARE
-	monster.visible = true
 	monster.anim_suspended = true  # tremor do jumpscare não é sobrescrito
 	monster.model_root.position = Vector3.ZERO
 	monster.model_root.rotation = Vector3.ZERO
-	player.flashlight_on = true
-	player.spot.light_energy = 6.0
-	player.fill.light_energy = 0.9
-	audio.play("scream", 2.5)
-	audio.play("sting", -1.0)
+	monster.model_root.scale = Vector3.ONE
+	monster.visible = false  # some no corte: volta já na cara
+	hud.set_fade(1.0)  # preto instantâneo, sem fade suave
+	player.flashlight_on = false  # a lanterna morre no corte
+	player.spot.light_energy = 0.0
+	player.fill.light_energy = 0.0
+	audio.jumpscare_cut()
 	audio.set_heart_rate(-1.0)
 	var base_fov: float = player.camera.fov
 	var tw := create_tween()
 	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)  # morte completa mesmo pausado/em pé
-	var state := {"t": 0.0}
+	tw.tween_interval(0.14)  # o silêncio curtíssimo que faz o susto
+	tw.tween_callback(func() -> void:
+		monster.teleport(face_pos, atan2(-(eye.x - face_pos.x), -(eye.z - face_pos.z)))
+		monster.visible = true
+		hud.set_fade(0.0)
+		player.flashlight_on = true  # volta piscando, não firme
+		player.spot.light_energy = 4.5
+		player.fill.light_energy = 0.9
+		player.camera.fov = base_fov - 14.0  # punch-in seco, rosto gigante
+		audio.play("jumpscare", 3.0))
+	# sacudida VIOLENTA e quantizada: cada degrau (~1/12s) sorteia uma
+	# posição/ângulo e SEGURA — nada de interpolação suave entre eles
+	var shake := {"v": 0.0}
 	tw.tween_method(func(v: float) -> void:
-		var e := 1.0 - pow(1.0 - v, 3.0)
-		monster.global_position = start.lerp(face_target, e)
-		# rosto sempre pra câmera durante a aproximação (nunca de costas)
+		var step := int(floor(v * 0.9 * 12.0))
+		var r1 := fposmod(sin(float(step) * 127.1) * 43758.5453, 1.0) - 0.5
+		var r2 := fposmod(sin(float(step) * 311.7) * 12543.123, 1.0) - 0.5
+		var r3 := fposmod(sin(float(step) * 74.7) * 24634.634, 1.0) - 0.5
+		var decay := 1.0 - v * 0.35  # continua feio até o corte
+		# ele avança em trancos, cada degrau mais perto da cara
+		var dist := lerpf(0.58, 0.46, float(step) / 10.0)
+		var pos: Vector3 = eye + look * dist - Vector3(0, 1.98, 0)
+		pos += Vector3(-look.z, 0, look.x) * r1 * 0.05
+		monster.global_position = pos
 		var d: Vector3 = eye - monster.global_position
 		monster.facing_yaw = atan2(-d.x, -d.z)
 		monster.rotation.y = monster.facing_yaw
-		monster.model_root.position.x = sin(v * 95.0) * 0.035 * v
-		monster.model_root.rotation.z = sin(v * 75.0) * 0.07 * v
-		monster.model_root.rotation.x = 0.18 * v
-		player.camera.position = Vector3(
-			sin(v * 120.0) * 0.022 * v, cos(v * 105.0) * 0.022 * v, 0)
-		player.camera.fov = lerpf(base_fov, base_fov - 9.0, e)
-	, 0.0, 1.0, 0.42)
-	tw.tween_interval(0.85)
+		# corpo tremendo em degraus; o tilt GRANDE da cabeça é no osso
+		# (monster.gd) — aqui girar muito jogaria o rosto pra fora do
+		# quadro, porque o pivô do model_root fica nos pés
+		monster.model_root.position = Vector3(r1 * 0.04, r2 * 0.03, 0)
+		monster.model_root.rotation = Vector3(0.07 + r2 * 0.07, r3 * 0.10, 0.13 + r1 * 0.09)
+		# câmera: offsets não são sobrescritos pelo bob do player
+		player.camera.h_offset = r2 * 0.09 * decay
+		player.camera.v_offset = r3 * 0.09 * decay
+		player.head.rotation.z = r1 * 0.16 * decay
+		player.camera.fov = base_fov - 14.0 + r3 * 6.0
+		# lanterna piscando e morrendo: clarão, quase nada, clarão menor…
+		var flick: float = [4.5, 0.7, 4.0, 1.8, 4.5, 0.4, 3.4, 1.3, 2.8, 0.3, 1.8][mini(step, 10)]
+		player.spot.light_energy = flick
+		player.fill.light_energy = flick * 0.14
+	, 0.0, 1.0, 0.9)
 	tw.tween_callback(func() -> void:
+		# corte seco pro preto e painel de morte (fluxo de sempre)
 		hud.set_fade(1.0)
 		hud.set_danger(0.0)
-		player.camera.position = Vector3.ZERO
+		player.camera.h_offset = 0.0
+		player.camera.v_offset = 0.0
+		player.head.rotation.z = 0.0
 		player.camera.fov = base_fov
-		monster.model_root.position.x = 0.0
-		monster.model_root.rotation.z = 0.0
-		monster.model_root.rotation.x = 0.0
+		player.flashlight_on = false
+		player.spot.light_energy = 0.0
+		player.fill.light_energy = 0.0
+		monster.model_root.position = Vector3.ZERO
+		monster.model_root.rotation = Vector3.ZERO
+		audio.jumpscare_restore()
 		hud.death_panel.visible = true)
 
 func _respawn() -> void:
